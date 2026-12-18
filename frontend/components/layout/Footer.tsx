@@ -137,7 +137,7 @@ export default function Footer() {
                 </div>
                 <div>
                   <span className="text-[#221C1A] block font-medium">Monday – Saturday</span>
-                  <span className="text-[#8E857F] text-xs">08:00 AM – 08:00 PM</span>
+                  <span className="text-[#8E857F] text-xs">09:00 AM – 09:00 PM</span>
                 </div>
               </li>
               <li className="flex items-start gap-3">
