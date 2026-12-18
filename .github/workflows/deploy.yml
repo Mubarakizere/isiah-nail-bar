@@ -49,6 +49,7 @@ jobs:
           local-dir: ./backend/
           server-dir: backend/
           log-level: standard
+          timeout: 300000
           exclude: |
             **/.git*
             **/.git*/**
@@ -131,6 +132,7 @@ jobs:
           local-dir: ./frontend/.next/standalone/
           server-dir: frontend/
           log-level: standard
+          timeout: 300000
           exclude: |
             **/.git*
             **/.git*/**
