@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import AdminSidebar from "@/components/admin/AdminSidebar";
+import SanctuaryLoader from "@/components/ui/SanctuaryLoader";
 import { useAuth } from "@/lib/auth-context";
 import { AdminContext } from "@/lib/admin-context";
 
@@ -40,9 +41,14 @@ export default function AdminClientLayout({
 
   if (!mounted) {
     return (
-      <div className="h-screen flex items-center justify-center bg-gray-50 text-gray-500 text-xs">
-        Loading admin console...
-      </div>
+      <SanctuaryLoader
+        variant="page"
+        tone="admin"
+        fullScreen
+        eyebrow="Admin Sanctuary Console"
+        title="Opening admin console"
+        subtitle="Verifying session permissions…"
+      />
     );
   }
 
@@ -67,7 +73,13 @@ export default function AdminClientLayout({
         <main className="flex-1 flex flex-col overflow-y-auto min-w-0">
           {loading ? (
             <div className="flex-1 flex items-center justify-center">
-              <div className="w-6 h-6 border-2 border-gray-300 border-t-gray-900 rounded-full animate-spin" />
+              <SanctuaryLoader
+                variant="section"
+                tone="admin"
+                eyebrow="Admin Sanctuary Console"
+                title="Authenticating session"
+                subtitle="Loading salon management tools…"
+              />
             </div>
           ) : (
             children

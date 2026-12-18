@@ -25,6 +25,7 @@ import {
 } from "@phosphor-icons/react";
 import { TeamProvider } from "@/lib/team-data";
 import { ServiceItem } from "@/lib/services-data";
+import SanctuaryLoader from "@/components/ui/SanctuaryLoader";
 
 interface PickupZone {
   id: number;
@@ -430,9 +431,12 @@ export default function BookingStep3Client({
               {/* Time Slots Grouped by Period */}
               <div className="space-y-6">
                 {availabilityLoading && (
-                  <p role="status" className="rounded-2xl border border-[#E5DFD5] bg-white px-4 py-3 text-xs text-[#8E857F]">
-                    Checking live availability…
-                  </p>
+                  <SanctuaryLoader
+                    variant="inline"
+                    title="Checking live availability…"
+                    subtitle="Syncing real-time artist schedules"
+                    className="w-full"
+                  />
                 )}
                 {availabilityError && (
                   <p role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-800">

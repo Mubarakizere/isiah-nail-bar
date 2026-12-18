@@ -23,6 +23,7 @@ import {
 } from "@phosphor-icons/react";
 import { TeamProvider } from "@/lib/team-data";
 import { ServiceItem } from "@/lib/services-data";
+import SanctuaryLoader from "@/components/ui/SanctuaryLoader";
 
 interface BookingSuccessClientProps {
   providers?: TeamProvider[];
@@ -215,9 +216,12 @@ export default function BookingSuccessClient({
 
   if (loading) {
     return (
-      <div className="py-24 text-center text-sm text-[#8E857F]">
-        Loading your reservation pass...
-      </div>
+      <SanctuaryLoader
+        variant="section"
+        eyebrow="Sanctuary Reservation Pass"
+        title="Preparing your reservation pass"
+        subtitle="Confirming your treatment summary and calendar pass…"
+      />
     );
   }
 

@@ -35,6 +35,7 @@ import {
 } from "@phosphor-icons/react";
 import { useAuth } from "@/lib/auth-context";
 import ClientLoyaltyCard from "./ClientLoyaltyCard";
+import SanctuaryLoader from "@/components/ui/SanctuaryLoader";
 
 interface BookingServiceItem {
   id: number;
@@ -427,17 +428,14 @@ export default function ClientDashboard() {
 
   if (authLoading || (!user && loading)) {
     return (
-      <div
-        suppressHydrationWarning
-        className="min-h-screen bg-[#FAF7F2] flex items-center justify-center"
-      >
-        <div suppressHydrationWarning className="flex flex-col items-center gap-3">
-          <div
-            suppressHydrationWarning
-            className="w-10 h-10 border-2 border-[#B8975A] border-t-transparent rounded-full animate-spin"
-          />
-          <p className="font-serif text-sm text-[#5C5550]">Connecting to Sanctuary Database...</p>
-        </div>
+      <div suppressHydrationWarning>
+        <SanctuaryLoader
+          variant="page"
+          fullScreen
+          eyebrow="Client Sanctuary Portal"
+          title="Opening your sanctuary portal"
+          subtitle="Syncing your appointments and VIP passport…"
+        />
       </div>
     );
   }
@@ -681,10 +679,12 @@ export default function ClientDashboard() {
 
             {/* Bookings List */}
             {loading ? (
-              <div className="py-16 text-center space-y-3">
-                <div className="w-8 h-8 border-2 border-[#B8975A] border-t-transparent rounded-full animate-spin mx-auto" />
-                <p className="text-xs text-[#8E857F]">Querying reservations from database...</p>
-              </div>
+              <SanctuaryLoader
+                variant="card"
+                eyebrow="Appointments"
+                title="Loading your reservations"
+                subtitle="Fetching your upcoming and past rituals…"
+              />
             ) : displayedBookings.length === 0 ? (
               <div className="py-16 px-6 text-center rounded-3xl bg-white border border-dashed border-[#EAE4D9] space-y-4">
                 <div className="w-14 h-14 rounded-2xl bg-[#FAF7F2] border border-[#EAE4D9] text-[#B8975A] flex items-center justify-center mx-auto">

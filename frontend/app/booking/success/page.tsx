@@ -4,6 +4,7 @@ import Header from "@/components/layout/Header";
 import Footer from "@/components/layout/Footer";
 import BookingSuccessClient from "@/components/booking/BookingSuccessClient";
 import BookingGuarantees from "@/components/booking/BookingGuarantees";
+import SanctuaryLoader from "@/components/ui/SanctuaryLoader";
 import { getServicesData } from "@/lib/services-data";
 import { getTeamData } from "@/lib/team-data";
 
@@ -26,9 +27,12 @@ export default async function BookingSuccessPage() {
       <main className="flex-1">
         <Suspense
           fallback={
-            <div className="py-24 text-center text-xs text-[#8E857F]">
-              Loading your reservation pass...
-            </div>
+            <SanctuaryLoader
+              variant="section"
+              eyebrow="Sanctuary Reservation Pass"
+              title="Preparing your reservation pass"
+              subtitle="Retrieving your confirmed booking details…"
+            />
           }
         >
           <BookingSuccessClient providers={providers} allServices={services} />

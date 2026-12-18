@@ -21,6 +21,7 @@ import {
   Check,
 } from "@phosphor-icons/react";
 import AdminHeader from "@/components/admin/AdminHeader";
+import SanctuaryLoader from "@/components/ui/SanctuaryLoader";
 
 interface CustomerReward {
   id: number;
@@ -386,10 +387,14 @@ export default function AdminLoyalty() {
         {/* ========================================================= */}
         <div className="bg-white rounded-2xl border border-[#EAE4D9] overflow-hidden shadow-2xs">
           {loading ? (
-            <div className="p-16 flex flex-col items-center justify-center gap-3">
-              <ArrowsClockwise size={26} className="animate-spin text-[#B8975A]" />
-              <p className="font-serif text-sm text-[#6E6660]">Loading client loyalty passports...</p>
-            </div>
+            <SanctuaryLoader
+              variant="section"
+              tone="admin"
+              eyebrow="VIP Loyalty"
+              title="Loading loyalty passports"
+              subtitle="Fetching client stamp balances and reward codes…"
+              className="py-14 sm:py-16"
+            />
           ) : error ? (
             <div className="p-12 text-center space-y-3">
               <WarningCircle size={28} className="text-[#C0392B] mx-auto" />

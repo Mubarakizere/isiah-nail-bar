@@ -12,11 +12,11 @@ import {
   CheckCircle,
   Crown,
   Clock,
-  ArrowClockwise,
   WarningCircle,
   Tag,
   ShieldCheck,
 } from "@phosphor-icons/react";
+import SanctuaryLoader from "@/components/ui/SanctuaryLoader";
 
 interface LoyaltyCardData {
   id: number;
@@ -116,10 +116,12 @@ export default function ClientLoyaltyCard() {
 
   if (loading) {
     return (
-      <div className="p-12 rounded-3xl bg-white border border-[#EAE4D9] flex flex-col items-center justify-center gap-3">
-        <ArrowClockwise size={28} className="animate-spin text-[#B8975A]" />
-        <p className="font-serif text-sm text-[#6E6660]">Loading your VIP Loyalty Passport...</p>
-      </div>
+      <SanctuaryLoader
+        variant="card"
+        eyebrow="VIP Loyalty Passport"
+        title="Loading your VIP Loyalty Passport"
+        subtitle="Checking stamps, tier status, and available rewards…"
+      />
     );
   }
 

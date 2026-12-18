@@ -16,6 +16,7 @@ import {
   X,
 } from "@phosphor-icons/react";
 import { useAuth } from "@/lib/auth-context";
+import SanctuaryLoader from "@/components/ui/SanctuaryLoader";
 
 type BookingStatus = "pending" | "accepted" | "in_progress" | "completed" | "declined" | string;
 
@@ -209,7 +210,13 @@ export default function ProviderDashboard() {
           </div>
 
           {loading ? (
-            <div className="flex min-h-48 items-center justify-center text-sm text-[#756e67]">Loading your appointments…</div>
+            <SanctuaryLoader
+              variant="section"
+              eyebrow="Provider Workspace"
+              title="Loading your appointments"
+              subtitle="Fetching today’s and upcoming schedule…"
+              className="py-16 sm:py-16"
+            />
           ) : filteredBookings.length === 0 ? (
             <div className="flex min-h-48 flex-col items-center justify-center px-5 text-center">
               <CalendarBlank size={30} className="text-[#b8a78e]" />

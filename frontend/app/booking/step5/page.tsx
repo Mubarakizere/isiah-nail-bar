@@ -7,6 +7,7 @@ import Footer from "@/components/layout/Footer";
 import BookingStepper from "@/components/booking/BookingStepper";
 import BookingStep5Client from "@/components/booking/BookingStep5Client";
 import BookingGuarantees from "@/components/booking/BookingGuarantees";
+import SanctuaryLoader from "@/components/ui/SanctuaryLoader";
 import { getServicesData } from "@/lib/services-data";
 import { getTeamData } from "@/lib/team-data";
 
@@ -77,9 +78,12 @@ export default async function BookingStep5Page() {
         {/* Step 5 Client Content */}
         <Suspense
           fallback={
-            <div className="py-24 text-center text-[#8E857F] text-sm">
-              Loading confirmation...
-            </div>
+            <SanctuaryLoader
+              variant="section"
+              eyebrow="Step 05 · Confirmation"
+              title="Preparing final review"
+              subtitle="Summarizing your appointment and deposit…"
+            />
           }
         >
           <BookingStep5Client providers={providers} allServices={services} />

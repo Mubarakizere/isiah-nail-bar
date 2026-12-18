@@ -143,6 +143,44 @@
   }
 }
 
+@keyframes sanctuary-orbit {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes sanctuary-orbit-reverse {
+  0% {
+    transform: rotate(360deg);
+  }
+  100% {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes sanctuary-sheen {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(210%);
+  }
+}
+
+@keyframes sanctuary-breathe {
+  0%, 100% {
+    opacity: 0.72;
+    transform: scale(0.97);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.03);
+  }
+}
+
 .animate-float-slow {
   animation: float-slow 7s ease-in-out infinite;
 }
@@ -153,6 +191,31 @@
 
 .animate-pulse-glow {
   animation: pulse-glow 5s ease-in-out infinite;
+}
+
+.animate-sanctuary-orbit {
+  animation: sanctuary-orbit 1.7s cubic-bezier(0.55, 0.15, 0.45, 0.85) infinite;
+}
+
+.animate-sanctuary-orbit-slow {
+  animation: sanctuary-orbit-reverse 14s linear infinite;
+}
+
+.animate-sanctuary-sheen {
+  animation: sanctuary-sheen 1.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.animate-sanctuary-breathe {
+  animation: sanctuary-breathe 2.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-sanctuary-orbit,
+  .animate-sanctuary-orbit-slow,
+  .animate-sanctuary-sheen,
+  .animate-sanctuary-breathe {
+    animation: none;
+  }
 }
 
 /* Custom Scrollbars */

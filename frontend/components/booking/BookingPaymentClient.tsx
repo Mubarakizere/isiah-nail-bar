@@ -10,6 +10,7 @@ import {
   ArrowClockwise,
   Warning,
 } from "@phosphor-icons/react";
+import { SanctuaryOrb } from "@/components/ui/SanctuaryLoader";
 
 export default function BookingPaymentClient() {
   const router = useRouter();
@@ -271,11 +272,9 @@ export default function BookingPaymentClient() {
               <div className="max-w-md w-full bg-white/5 border border-white/10 rounded-3xl p-8 sm:p-10 shadow-2xl relative overflow-hidden">
                 <div className="absolute -top-16 -right-16 w-44 h-44 rounded-full bg-[#B8975A]/20 blur-3xl pointer-events-none" />
 
-                {/* Animated Gold Spinner */}
-                <div className="relative w-20 h-20 mx-auto mb-6 flex items-center justify-center">
-                  <div className="absolute inset-0 rounded-full border-4 border-white/10" />
-                  <div className="absolute inset-0 rounded-full border-4 border-[#B8975A] border-t-transparent animate-spin" />
-                  <LockSimple size={24} className="text-[#E8C99B]" />
+                {/* Signature Sanctuary Orbital Emblem */}
+                <div className="mb-6 flex justify-center">
+                  <SanctuaryOrb size="lg" tone="dark" />
                 </div>
 
                 <span className="text-[10px] font-semibold tracking-[0.24em] uppercase text-[#B8975A] block mb-2">

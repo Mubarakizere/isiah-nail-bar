@@ -7,6 +7,7 @@ import Footer from "@/components/layout/Footer";
 import BookingStepper from "@/components/booking/BookingStepper";
 import BookingStep3Client from "@/components/booking/BookingStep3Client";
 import BookingGuarantees from "@/components/booking/BookingGuarantees";
+import SanctuaryLoader from "@/components/ui/SanctuaryLoader";
 import { getServicesData } from "@/lib/services-data";
 import { getTeamData } from "@/lib/team-data";
 
@@ -81,9 +82,12 @@ export default async function BookingStep3Page() {
         {/* Step 3 Client Content */}
         <Suspense
           fallback={
-            <div className="py-24 text-center text-[#8E857F] text-sm">
-              Loading calendar and time slots...
-            </div>
+            <SanctuaryLoader
+              variant="section"
+              eyebrow="Step 03 · Schedule"
+              title="Checking live availability"
+              subtitle="Opening calendar and appointment slots…"
+            />
           }
         >
           <BookingStep3Client providers={providers} allServices={services} />

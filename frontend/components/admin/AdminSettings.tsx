@@ -17,6 +17,7 @@ import {
   Eye,
 } from "@phosphor-icons/react";
 import AdminHeader from "@/components/admin/AdminHeader";
+import SanctuaryLoader from "@/components/ui/SanctuaryLoader";
 
 interface SettingsData {
   salon_name?: string;
@@ -187,10 +188,13 @@ export default function AdminSettings() {
             </button>
           </div>
         ) : loading ? (
-          <div className="p-16 flex flex-col items-center justify-center gap-3 rounded-2xl bg-white border border-[#EAE4D9]">
-            <ArrowsClockwise size={28} className="animate-spin text-[#B8975A]" />
-            <p className="font-serif text-sm text-[#6E6660]">Loading salon settings...</p>
-          </div>
+          <SanctuaryLoader
+            variant="card"
+            tone="admin"
+            eyebrow="Salon Settings"
+            title="Loading salon settings"
+            subtitle="Retrieving contact lines, hours, and map configuration…"
+          />
         ) : (
           <form onSubmit={saveSettings} className="space-y-6">
             {/* ========================================================= */}

@@ -4,6 +4,7 @@ import Header from "@/components/layout/Header";
 import Footer from "@/components/layout/Footer";
 import BookingFailedClient from "@/components/booking/BookingFailedClient";
 import BookingGuarantees from "@/components/booking/BookingGuarantees";
+import SanctuaryLoader from "@/components/ui/SanctuaryLoader";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -21,9 +22,12 @@ export default function BookingFailedPage() {
       <main className="flex-1">
         <Suspense
           fallback={
-            <div className="py-24 text-center text-xs text-[#8E857F]">
-              Loading payment status...
-            </div>
+            <SanctuaryLoader
+              variant="section"
+              eyebrow="Payment Verification"
+              title="Checking payment status"
+              subtitle="Reviewing authorization details…"
+            />
           }
         >
           <BookingFailedClient />

@@ -7,6 +7,7 @@ import Footer from "@/components/layout/Footer";
 import BookingStepper from "@/components/booking/BookingStepper";
 import BookingStep2Client from "@/components/booking/BookingStep2Client";
 import BookingGuarantees from "@/components/booking/BookingGuarantees";
+import SanctuaryLoader from "@/components/ui/SanctuaryLoader";
 import { getServicesData } from "@/lib/services-data";
 import { getTeamData } from "@/lib/team-data";
 
@@ -79,9 +80,12 @@ export default async function BookingStep2Page() {
         {/* Step 2 Client */}
         <Suspense
           fallback={
-            <div className="py-24 text-center text-[#8E857F] text-sm">
-              Loading specialists...
-            </div>
+            <SanctuaryLoader
+              variant="section"
+              eyebrow="Step 02 · Master Artists"
+              title="Introducing our specialists"
+              subtitle="Matching available artisans to your rituals…"
+            />
           }
         >
           <BookingStep2Client providers={providers} allServices={services} />

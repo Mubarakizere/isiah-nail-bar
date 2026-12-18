@@ -7,6 +7,7 @@ import Footer from "@/components/layout/Footer";
 import BookingStepper from "@/components/booking/BookingStepper";
 import BookingStep1Client from "@/components/booking/BookingStep1Client";
 import BookingGuarantees from "@/components/booking/BookingGuarantees";
+import SanctuaryLoader from "@/components/ui/SanctuaryLoader";
 import { getServicesData } from "@/lib/services-data";
 
 export const dynamic = "force-dynamic";
@@ -104,9 +105,12 @@ export default async function BookingPage() {
         {/* Step 1 Interactive Treatments Selection with Suspense boundary for useSearchParams */}
         <Suspense
           fallback={
-            <div className="py-24 text-center text-[#8E857F] text-sm">
-              Loading sanctuary treatments...
-            </div>
+            <SanctuaryLoader
+              variant="section"
+              eyebrow="Step 01 · Bespoke Rituals"
+              title="Curating sanctuary treatments"
+              subtitle="Loading our curated nail care menu…"
+            />
           }
         >
           <BookingStep1Client services={services} categories={categories} />

@@ -1,6 +1,7 @@
 import { Metadata } from "next";
 import { Suspense } from "react";
 import BookingPaymentClient from "@/components/booking/BookingPaymentClient";
+import SanctuaryLoader from "@/components/ui/SanctuaryLoader";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -14,9 +15,14 @@ export default function BookingPaymentPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen bg-[#181514] flex items-center justify-center text-xs text-white/60">
-          Loading payment terminal...
-        </div>
+        <SanctuaryLoader
+          variant="page"
+          tone="dark"
+          fullScreen
+          eyebrow="Sanctuary Payment Gateway"
+          title="Connecting to payment terminal"
+          subtitle="Initializing encrypted checkout…"
+        />
       }
     >
       <BookingPaymentClient />

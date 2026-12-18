@@ -1,6 +1,7 @@
 import { Metadata } from "next";
 import { Suspense } from "react";
 import RegisterClient from "@/components/auth/RegisterClient";
+import SanctuaryLoader from "@/components/ui/SanctuaryLoader";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -14,9 +15,13 @@ export default function RegisterPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen bg-[#FAF7F2] flex items-center justify-center text-xs text-[#8E857F]">
-          Loading registration...
-        </div>
+        <SanctuaryLoader
+          variant="page"
+          fullScreen
+          eyebrow="Client Sanctuary Portal"
+          title="Preparing your registration"
+          subtitle="Setting up your sanctuary profile…"
+        />
       }
     >
       <RegisterClient />
