@@ -185,7 +185,7 @@ export function SanctuaryOrb({
 export default function SanctuaryLoader({
   variant = "section",
   tone = "sanctuary",
-  fullScreen = false,
+  fullScreen = true,
   eyebrow = "Isaiah Nail Bar · Kigali",
   title = "Preparing your sanctuary",
   subtitle = "Beauty · Precision · Luxury",
@@ -264,22 +264,26 @@ export default function SanctuaryLoader({
   if (variant === "page") {
     return (
       <main
-        className={`relative flex ${
-          fullScreen ? "min-h-screen" : "min-h-[68vh]"
-        } w-full items-center justify-center overflow-hidden px-5 py-16 ${t.pageBg} ${className}`}
+        className={`${
+          fullScreen
+            ? "fixed inset-0 z-50 min-h-[100dvh]"
+            : "relative min-h-[68vh] flex-1"
+        } flex w-full items-center justify-center overflow-x-hidden overflow-y-auto px-5 py-12 ${t.pageBg} ${className}`}
       >
-        {/* Subtle atmospheric corner glows */}
+        {/* Subtle atmospheric center glow */}
         <div
           aria-hidden="true"
-          className={`pointer-events-none absolute -top-24 left-1/2 h-64 w-64 -translate-x-1/2 rounded-full blur-3xl ${t.aura}`}
+          className={`pointer-events-none absolute left-1/2 top-1/2 h-72 w-72 -translate-x-1/2 -translate-y-1/2 rounded-full blur-3xl ${t.aura}`}
         />
-        <div className="relative z-10 w-full max-w-md">{content}</div>
+        <div className="relative z-10 my-auto w-full max-w-md">{content}</div>
       </main>
     );
   }
 
   return (
-    <div className={`flex w-full items-center justify-center px-5 py-20 sm:py-24 ${className}`}>
+    <div
+      className={`flex min-h-[40vh] w-full items-center justify-center px-5 py-20 sm:py-24 ${className}`}
+    >
       {content}
     </div>
   );

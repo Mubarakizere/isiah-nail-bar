@@ -8,6 +8,7 @@ export default function AdminLoading() {
       eyebrow="Admin Sanctuary Console"
       title="Loading workspace"
       subtitle="Preparing live salon records…"
+      className="flex-1 min-h-full"
     />
   );
 }
