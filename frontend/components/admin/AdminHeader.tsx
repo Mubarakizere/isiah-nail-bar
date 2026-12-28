@@ -46,10 +46,11 @@ export default function AdminHeader({ title, subtitle }: AdminHeaderProps) {
         {/* mobile hamburger */}
         <button
           ref={setMobileMenuButton}
+          type="button"
           onClick={onOpenMobileSidebar}
           aria-label="Open navigation"
           aria-expanded={mobileSidebarOpen}
-          className="lg:hidden p-1.5 -ml-1 rounded-md text-gray-500 hover:text-gray-900 hover:bg-gray-100 transition-colors shrink-0"
+          className="lg:hidden inline-flex h-9 w-9 -ml-1.5 items-center justify-center rounded-lg text-gray-600 hover:text-gray-900 hover:bg-gray-100 active:bg-gray-200/70 transition-colors shrink-0"
           title="Toggle Navigation"
         >
           <List size={20} />
@@ -88,12 +89,23 @@ export default function AdminHeader({ title, subtitle }: AdminHeaderProps) {
             <CaretDown size={11} weight="bold" className={`transition-transform ${createOpen ? "rotate-180" : ""}`} />
           </button>
           {createOpen && (
-            <div role="menu" aria-label="Create" className="absolute right-0 top-full z-50 mt-2 w-56 overflow-hidden rounded-xl border border-gray-200 bg-white p-1.5 shadow-xl">
+            <div role="menu" aria-label="Create" className="absolute right-0 top-full z-40 mt-2 w-56 overflow-hidden rounded-xl border border-gray-200 bg-white p-1.5 shadow-xl">
               <Link role="menuitem" href="/admin/bookings/manual" onClick={() => setCreateOpen(false)} className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-xs font-medium text-gray-700 transition hover:bg-gray-50 hover:text-gray-950">
                 <CalendarPlus size={16} className="text-gray-500" />
                 <span>Manual booking</span>
               </Link>
-              <Link role="menuitem" href="/admin/bookings?action=walk-in" onClick={() => setCreateOpen(false)} className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-xs font-medium text-gray-700 transition hover:bg-gray-50 hover:text-gray-950">
+              <Link
+                role="menuitem"
+                href="/admin/bookings?action=walk-in"
+                onClick={(event) => {
+                  setCreateOpen(false);
+                  if (pathname === "/admin/bookings") {
+                    event.preventDefault();
+                    window.dispatchEvent(new Event("admin-open-walkin"));
+                  }
+                }}
+                className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-xs font-medium text-gray-700 transition hover:bg-gray-50 hover:text-gray-950"
+              >
                 <User size={16} className="text-emerald-600" />
                 <span>Record walk-in</span>
               </Link>

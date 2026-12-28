@@ -7,6 +7,7 @@ use App\Mail\ProviderNewBooking;
 use App\Models\Booking;
 use App\Models\Payment;
 use App\Models\WebhookLog;
+use App\Models\Withdrawal;
 use Firebase\JWT\ExpiredException;
 use Firebase\JWT\JWT;
 use Firebase\JWT\Key;
@@ -23,14 +24,20 @@ class PaymentWebhookController extends Controller
     {
         $token = $request->input('token');
         $requestType = strtolower((string) $request->input('requestType', ''));
-        $secret = (string) config('services.weflexfy.secret_key', '');
 
-        if (!is_string($token) || $token === '' || !in_array($requestType, ['payment', 'transfer'], true)) {
+        if (!is_string($token) || $token === '' || !in_array($requestType, ['payment', 'transfer', 'withdrawal'], true)) {
             $this->logRejectedWebhook('Invalid webhook payload.', $requestType);
             return response()->json(['error' => 'Invalid webhook payload.'], 400);
         }
+
+        $secret = $requestType === 'withdrawal'
+            ? (string) config('services.weflexfy.company_secret_key', '')
+            : (string) config('services.weflexfy.secret_key', '');
+
         if ($secret === '') {
-            Log::error('WeFlexy webhook secret is not configured.');
+            Log::error($requestType === 'withdrawal'
+                ? 'WeFlexy company webhook secret is not configured.'
+                : 'WeFlexy webhook secret is not configured.');
             $this->logRejectedWebhook('Webhook is not configured.', $requestType);
             return response()->json(['error' => 'Webhook is not configured.'], 503);
         }
@@ -47,6 +54,11 @@ class PaymentWebhookController extends Controller
             return response()->json(['error' => 'Invalid webhook signature.'], 401);
         }
 
+        if (!is_array($decoded)) {
+            $this->logRejectedWebhook('Invalid webhook claims.', $requestType);
+            return response()->json(['error' => 'Invalid webhook payload.'], 400);
+        }
+
         $safePayload = $this->safePayload($requestType, $decoded);
         WebhookLog::create([
             'type' => 'weflexfy_'.$requestType,
@@ -54,8 +66,21 @@ class PaymentWebhookController extends Controller
             'status' => $decoded['status'] ?? null,
         ]);
 
+        if ($requestType === 'withdrawal') {
+            if (isset($decoded['paymentRef'])
+                || isset($decoded['transferRef'])
+                || !is_string($decoded['disbursementRef'] ?? null)
+                || $decoded['disbursementRef'] === ''
+                || !is_string($decoded['status'] ?? null)
+                || !in_array($decoded['status'], ['SUCCESS', 'FAILED'], true)) {
+                return response()->json(['error' => 'Webhook payload does not describe a withdrawal event.'], 400);
+            }
+
+            return $this->processWithdrawalEvent($decoded, $safePayload);
+        }
+
         if ($requestType === 'transfer') {
-            if (empty($decoded['transferRef']) || isset($decoded['paymentMethod'])) {
+            if (empty($decoded['transferRef']) || isset($decoded['paymentMethod']) || isset($decoded['disbursementRef'])) {
                 return response()->json(['error' => 'Webhook payload does not describe a transfer event.'], 400);
             }
             // A transfer callback can recover identifiers when the synchronous
@@ -64,8 +89,12 @@ class PaymentWebhookController extends Controller
         }
 
         // requestType is outside the JWT. Check the signed payload shape too,
-        // so a signed transfer event cannot be replayed as a payment event.
-        if (isset($decoded['transferRef']) || empty($decoded['paymentRef']) || empty($decoded['requestToken']) || empty($decoded['status'])) {
+        // so a signed transfer or withdrawal event cannot be replayed as a payment event.
+        if (isset($decoded['transferRef'])
+            || isset($decoded['disbursementRef'])
+            || empty($decoded['paymentRef'])
+            || empty($decoded['requestToken'])
+            || empty($decoded['status'])) {
             return response()->json(['error' => 'Webhook payload does not describe a payment event.'], 400);
         }
 
@@ -262,11 +291,60 @@ class PaymentWebhookController extends Controller
         return response()->json(['message' => 'Payment event processed.']);
     }
 
+    private function processWithdrawalEvent(array $payload, array $safePayload): JsonResponse
+    {
+        $disbursementRef = $payload['disbursementRef'];
+        $status = $payload['status'];
+
+        $outcome = $this->saveWithdrawalOutcomeOnce($disbursementRef, $status, $safePayload);
+
+        if ($outcome === 'not_found') {
+            Log::notice('WeFlexy withdrawal event has no matching local withdrawal.', [
+                'disbursement_ref' => $disbursementRef,
+            ]);
+            return response()->json(['error' => 'Withdrawal not found.'], 404);
+        }
+
+        return response()->json(['message' => 'Withdrawal event processed.']);
+    }
+
+    private function saveWithdrawalOutcomeOnce(string $disbursementRef, string $webhookStatus, array $safePayload): string
+    {
+        return DB::transaction(function () use ($disbursementRef, $webhookStatus, $safePayload): string {
+            $withdrawal = Withdrawal::query()
+                ->where('disbursement_ref', $disbursementRef)
+                ->lockForUpdate()
+                ->first();
+
+            if (!$withdrawal) {
+                return 'not_found';
+            }
+
+            if ($withdrawal->isSettled()) {
+                return 'already_settled';
+            }
+
+            $withdrawal->status = $webhookStatus === 'SUCCESS'
+                ? Withdrawal::STATUS_COMPLETED
+                : Withdrawal::STATUS_FAILED;
+            $withdrawal->webhook_payload = $safePayload;
+            $withdrawal->settled_at = $withdrawal->settled_at ?? now();
+            $withdrawal->last_error = $webhookStatus === 'FAILED'
+                ? ($withdrawal->last_error ?: 'Confirmed failure from WeFlexy; amount and fee refunded to company wallet.')
+                : null;
+            $withdrawal->save();
+
+            return 'updated';
+        }, 3);
+    }
+
     private function safePayload(string $type, array $payload): array
     {
-        $keys = $type === 'payment'
-            ? ['paymentRef', 'requestToken', 'status', 'amount', 'currency', 'paymentMethod', 'paymentChannel', 'transactionId', 'id']
-            : ['transferRef', 'paymentRef', 'requestToken', 'status', 'amount', 'payload'];
+        $keys = match ($type) {
+            'payment' => ['paymentRef', 'requestToken', 'status', 'amount', 'currency', 'paymentMethod', 'paymentChannel', 'transactionId', 'id'],
+            'withdrawal' => ['disbursementRef', 'status', 'iat', 'exp'],
+            default => ['transferRef', 'paymentRef', 'requestToken', 'status', 'amount', 'payload'],
+        };
 
         $safe = [];
         foreach ($keys as $key) {

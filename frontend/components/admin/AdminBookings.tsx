@@ -158,11 +158,17 @@ export default function AdminBookings() {
   }, [fetchBookings]);
 
   useEffect(() => {
+    const openWalkInFromTrigger = () => setShowWalkInModal(true);
+    window.addEventListener("admin-open-walkin", openWalkInFromTrigger);
+
     const url = new URL(window.location.href);
-    if (url.searchParams.get("action") !== "walk-in") return;
-    setShowWalkInModal(true);
-    url.searchParams.delete("action");
-    window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+    if (url.searchParams.get("action") === "walk-in") {
+      setShowWalkInModal(true);
+      url.searchParams.delete("action");
+      window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+    }
+
+    return () => window.removeEventListener("admin-open-walkin", openWalkInFromTrigger);
   }, []);
 
   // When selecting a booking, initialize payment & reschedule state

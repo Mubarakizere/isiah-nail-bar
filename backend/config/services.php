@@ -36,10 +36,12 @@ return [
     ],
 
     'weflexfy' => [
-        'access_key'       => env('WEFLEXFY_ACCESS_KEY'),
-        'secret_key'       => env('WEFLEXFY_SECRET_KEY'),
-        'base_url'         => env('WEFLEXFY_BASE_URL', 'https://api.weflexfy.com'),
-        'recipient_number' => env('WEFLEXFY_RECIPIENT_NUMBER', '+250788421063'),
+        'access_key'         => env('WEFLEXFY_ACCESS_KEY'),
+        'secret_key'         => env('WEFLEXFY_SECRET_KEY'),
+        'company_access_key' => env('WEFLEXFY_COMPANY_ACCESS_KEY'),
+        'company_secret_key' => env('WEFLEXFY_COMPANY_SECRET_KEY'),
+        'base_url'           => env('WEFLEXFY_BASE_URL', 'https://api.weflexfy.com'),
+        'recipient_number'   => env('WEFLEXFY_RECIPIENT_NUMBER', '+250788421063'),
     ],
 
     'flutterwave' => [

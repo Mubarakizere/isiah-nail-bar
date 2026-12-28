@@ -62,7 +62,7 @@ export default function AdminClientLayout({
         },
       }}
     >
-      <div className="admin-console font-sans h-screen flex overflow-hidden bg-gray-50 text-gray-900 antialiased">
+      <div className="admin-console font-sans h-[100dvh] w-full flex overflow-hidden bg-gray-50 text-gray-900 antialiased">
         {/* Sidebar */}
         <AdminSidebar
           mobileOpen={mobileOpen}
@@ -70,7 +70,7 @@ export default function AdminClientLayout({
         />
 
         {/* Main content — scrollable */}
-        <main className="flex-1 flex flex-col overflow-y-auto min-w-0">
+        <main className="flex-1 flex flex-col overflow-y-auto overflow-x-clip min-w-0 min-h-0">
           {loading ? (
             <div className="flex-1 flex items-center justify-center">
               <SanctuaryLoader

@@ -18,6 +18,7 @@ use App\Http\Controllers\Api\V1\BookingCheckoutApiController;
 use App\Http\Controllers\Api\V1\AdminPendingServiceApiController;
 use App\Http\Controllers\Api\V1\AdminEmailLogApiController;
 use App\Http\Controllers\Api\V1\AdminWebhookLogApiController;
+use App\Http\Controllers\Api\V1\AdminWithdrawalApiController;
 use App\Http\Controllers\Api\V1\AdminSettingApiController;
 use App\Http\Controllers\Admin\WebmailController;
 use App\Http\Controllers\Admin\AdminSlotController;
@@ -156,6 +157,11 @@ Route::prefix('v1')->group(function () {
     Route::get('/admin/email-logs/{emailLog}', [AdminEmailLogApiController::class, 'show']);
 
     Route::get('/admin/webhooks', [AdminWebhookLogApiController::class, 'index']);
+
+    Route::get('/admin/withdrawals/balance', [AdminWithdrawalApiController::class, 'balance']);
+    Route::get('/admin/withdrawals', [AdminWithdrawalApiController::class, 'index']);
+    Route::post('/admin/withdrawals', [AdminWithdrawalApiController::class, 'store'])->middleware('throttle:15,1');
+    Route::post('/admin/withdrawals/{withdrawal}/retry', [AdminWithdrawalApiController::class, 'retry'])->middleware('throttle:15,1');
 
     Route::get('/admin/settings', [AdminSettingApiController::class, 'index']);
     Route::put('/admin/settings', [AdminSettingApiController::class, 'update']);
