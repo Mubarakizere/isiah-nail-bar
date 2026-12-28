@@ -49,14 +49,18 @@ import {
 } from "@phosphor-icons/react";
 import { useAuth } from "@/lib/auth-context";
 
-type BadgeKey = "pendingBookings" | "pendingServices" | "unreadMessages" | "dueRecalls";
+type BadgeKey =
+  | "pendingBookings"
+  | "pendingWithdrawals"
+  | "pendingServices"
+  | "unreadMessages"
+  | "dueRecalls";
 
 interface NavItem {
   label: string;
   href: string;
   icon: PhosphorIcon;
   badge?: BadgeKey;
-  children?: NavItem[];
 }
 
 interface NavGroup {
@@ -74,87 +78,56 @@ interface CompactTooltipState {
 
 const GROUPS: NavGroup[] = [
   {
-    id: "work",
-    heading: "Work",
+    id: "operations",
+    heading: "Operations",
     items: [
       { label: "Overview", href: "/admin", icon: House },
-      {
-        label: "Calendar",
-        href: "/admin/calendar",
-        icon: CalendarBlank,
-        children: [
-          { label: "Time Slots", href: "/admin/slots", icon: Clock },
-        ],
-      },
-      {
-        label: "Bookings",
-        href: "/admin/bookings",
-        icon: CalendarCheck,
-        badge: "pendingBookings",
-        children: [
-          { label: "Manual Booking", href: "/admin/bookings/manual", icon: CalendarPlus },
-          { label: "Record Walk-in", href: "/admin/bookings?action=walk-in", icon: UserPlus },
-        ],
-      },
+      { label: "Bookings", href: "/admin/bookings", icon: CalendarCheck, badge: "pendingBookings" },
+      { label: "Manual Booking", href: "/admin/bookings/manual", icon: CalendarPlus },
+      { label: "Record Walk-in", href: "/admin/bookings?action=walk-in", icon: UserPlus },
+      { label: "Calendar", href: "/admin/calendar", icon: CalendarBlank },
+      { label: "Time Slots", href: "/admin/slots", icon: Clock },
     ],
   },
   {
-    id: "salon",
-    heading: "Salon",
+    id: "finance",
+    heading: "Finance & Insights",
     items: [
-      {
-        label: "Services",
-        href: "/admin/services",
-        icon: Scissors,
-        children: [
-          { label: "Pending Services", href: "/admin/services/pending", icon: Hourglass, badge: "pendingServices" },
-        ],
-      },
+      { label: "Withdrawals", href: "/admin/withdrawals", icon: Wallet, badge: "pendingWithdrawals" },
+      { label: "Reports", href: "/admin/reports", icon: ChartLineUp },
+      { label: "Performance", href: "/admin/performance", icon: ChartBar },
+    ],
+  },
+  {
+    id: "catalog-team",
+    heading: "Services & Team",
+    items: [
+      { label: "Services", href: "/admin/services", icon: Scissors },
+      { label: "Pending Services", href: "/admin/services/pending", icon: Hourglass, badge: "pendingServices" },
       { label: "Categories", href: "/admin/categories", icon: Folder },
       { label: "Tags", href: "/admin/tags", icon: Tag },
-    ],
-  },
-  {
-    id: "team",
-    heading: "Team",
-    items: [
       { label: "Providers", href: "/admin/providers", icon: UsersThree },
       { label: "Team Members", href: "/admin/team-members", icon: Users },
     ],
   },
   {
-    id: "customer-care",
-    heading: "Customer Care",
+    id: "client-care",
+    heading: "Client Care",
     items: [
       { label: "Messages", href: "/admin/messages", icon: EnvelopeSimple, badge: "unreadMessages" },
-      { label: "Loyalty & Rewards", href: "/admin/loyalty", icon: Gift },
-      { label: "Client Call List", href: "/admin/recalls", icon: PhoneCall, badge: "dueRecalls" },
       { label: "Webmail", href: "/admin/webmail", icon: EnvelopeOpen },
+      { label: "Client Call List", href: "/admin/recalls", icon: PhoneCall, badge: "dueRecalls" },
+      { label: "Loyalty & Rewards", href: "/admin/loyalty", icon: Gift },
       { label: "Reviews", href: "/admin/reviews", icon: Star },
     ],
   },
   {
-    id: "website",
-    heading: "Website",
+    id: "website-system",
+    heading: "Website & System",
     items: [
       { label: "Hero Slides", href: "/admin/hero-slides", icon: Slideshow },
       { label: "Gallery", href: "/admin/gallery", icon: InstagramLogo },
       { label: "Pickup Locations", href: "/admin/pickup-locations", icon: Car },
-    ],
-  },
-  {
-    id: "insights",
-    heading: "Insights",
-    items: [
-      { label: "Reports", href: "/admin/reports", icon: ChartLineUp },
-      { label: "Performance", href: "/admin/performance", icon: ChartBar },
-      { label: "Withdrawals", href: "/admin/withdrawals", icon: Wallet },
-    ],
-  },
-  {
-    id: "system",
-    heading: "System",
-    items: [
       { label: "Email Logs", href: "/admin/email-logs", icon: PaperPlaneTilt },
       { label: "Webhooks", href: "/admin/webhooks", icon: WebhooksLogo },
       { label: "Site Settings", href: "/admin/settings", icon: Sliders },
@@ -162,11 +135,10 @@ const GROUPS: NavGroup[] = [
   },
 ];
 
-const DEFAULT_COLLAPSED: Record<string, boolean> = {
-  website: true,
-  system: true,
-};
-const PREFERENCES_KEY = "isaiah-admin-sidebar-preferences";
+// Keep all sections expanded by default so key features like Withdrawals are immediately visible.
+const DEFAULT_COLLAPSED: Record<string, boolean> = {};
+// Versioned key clears stale collapsed preferences from earlier sidebar layouts.
+const PREFERENCES_KEY = "isaiah-admin-sidebar-prefs-v2";
 
 interface Props {
   mobileOpen: boolean;
@@ -175,9 +147,18 @@ interface Props {
 
 interface SidebarCounts {
   pendingBookings?: number;
+  pendingWithdrawals?: number;
   pendingServices?: number;
   unreadMessages?: number;
   dueRecalls?: number;
+}
+
+function authHeaders(): HeadersInit {
+  const token = typeof window !== "undefined" ? window.localStorage.getItem("token") : null;
+  return {
+    Accept: "application/json",
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  };
 }
 
 function BrandEmblem() {
@@ -276,24 +257,19 @@ export default function AdminSidebar({ mobileOpen, setMobileOpen }: Props) {
       // Query-action links (such as ?action=walk-in) trigger actions rather than stealing route state.
       if (query) return false;
       if (path === "/admin") return pathname === "/admin";
+      if (path === "/admin/bookings") {
+        return pathname === "/admin/bookings" || (pathname.startsWith("/admin/bookings/") && !pathname.startsWith("/admin/bookings/manual"));
+      }
+      if (path === "/admin/services") {
+        return pathname === "/admin/services" || (pathname.startsWith("/admin/services/") && !pathname.startsWith("/admin/services/pending"));
+      }
       return pathname === path || pathname.startsWith(`${path}/`);
     },
     [pathname],
   );
 
-  const isItemActive = useCallback(
-    (item: NavItem) => {
-      const childIsActive = item.children?.some((child) => isPathActive(child.href)) ?? false;
-      return !childIsActive && isPathActive(item.href);
-    },
-    [isPathActive],
-  );
-
   const groupIsActive = useCallback(
-    (group: NavGroup) =>
-      group.items.some(
-        (item) => isPathActive(item.href) || item.children?.some((child) => isPathActive(child.href)),
-      ),
+    (group: NavGroup) => group.items.some((item) => isPathActive(item.href)),
     [isPathActive],
   );
 
@@ -313,23 +289,33 @@ export default function AdminSidebar({ mobileOpen, setMobileOpen }: Props) {
 
   const refreshCounts = useCallback(async () => {
     try {
-      const [bookingsResponse, pendingServicesResponse, messagesResponse, recallsResponse] = await Promise.all([
-        fetch("/api/v1/admin/bookings?per_page=1", { cache: "no-store" }),
-        fetch("/api/v1/admin/pending-services?page=1", { cache: "no-store" }),
-        fetch("/api/v1/admin/messages?unread=1&page=1", { cache: "no-store" }),
-        fetch("/api/v1/admin/recalls?bracket=all&status=pending", { cache: "no-store" }),
-      ]);
-      const [bookings, pendingServices, messages, recalls] = await Promise.all([
+      const headers = authHeaders();
+      const [bookingsResponse, withdrawalsResponse, pendingServicesResponse, messagesResponse, recallsResponse] =
+        await Promise.all([
+          fetch("/api/v1/admin/bookings?per_page=1", { headers, credentials: "same-origin", cache: "no-store" }),
+          fetch("/api/v1/admin/withdrawals?page=1", { headers, credentials: "same-origin", cache: "no-store" }),
+          fetch("/api/v1/admin/pending-services?page=1", { headers, credentials: "same-origin", cache: "no-store" }),
+          fetch("/api/v1/admin/messages?unread=1&page=1", { headers, credentials: "same-origin", cache: "no-store" }),
+          fetch("/api/v1/admin/recalls?bracket=all&status=pending", { headers, credentials: "same-origin", cache: "no-store" }),
+        ]);
+      const [bookings, withdrawals, pendingServices, messages, recalls] = await Promise.all([
         bookingsResponse.ok ? bookingsResponse.json() : Promise.resolve(null),
+        withdrawalsResponse.ok ? withdrawalsResponse.json() : Promise.resolve(null),
         pendingServicesResponse.ok ? pendingServicesResponse.json() : Promise.resolve(null),
         messagesResponse.ok ? messagesResponse.json() : Promise.resolve(null),
         recallsResponse.ok ? recallsResponse.json() : Promise.resolve(null),
       ]);
 
+      const activeWithdrawalAlerts =
+        Number(withdrawals?.stats?.pending ?? 0) + Number(withdrawals?.stats?.uncertain ?? 0);
+
       setCounts((current) => ({
         ...current,
         ...(Number.isFinite(Number(bookings?.status_counts?.pending))
           ? { pendingBookings: Number(bookings.status_counts.pending) }
+          : {}),
+        ...(withdrawals?.stats && Number.isFinite(activeWithdrawalAlerts)
+          ? { pendingWithdrawals: activeWithdrawalAlerts }
           : {}),
         ...(Number.isFinite(Number(pendingServices?.meta?.total))
           ? { pendingServices: Number(pendingServices.meta.total) }
@@ -396,12 +382,7 @@ export default function AdminSidebar({ mobileOpen, setMobileOpen }: Props) {
   const getBadgeCount = useCallback((key?: BadgeKey) => (key ? counts[key] ?? 0 : 0), [counts]);
 
   const getGroupBadgeTotal = useCallback(
-    (group: NavGroup) =>
-      group.items.reduce((sum, item) => {
-        const selfCount = getBadgeCount(item.badge);
-        const childCount = (item.children ?? []).reduce((cSum, child) => cSum + getBadgeCount(child.badge), 0);
-        return sum + selfCount + childCount;
-      }, 0),
+    (group: NavGroup) => group.items.reduce((sum, item) => sum + getBadgeCount(item.badge), 0),
     [getBadgeCount],
   );
 
@@ -413,18 +394,7 @@ export default function AdminSidebar({ mobileOpen, setMobileOpen }: Props) {
       if (group.heading.toLowerCase().includes(normalizedQuery)) {
         return group;
       }
-      const matchedItems = group.items.reduce<NavItem[]>((acc, item) => {
-        const parentMatches = item.label.toLowerCase().includes(normalizedQuery);
-        const matchedChildren = (item.children ?? []).filter((child) =>
-          child.label.toLowerCase().includes(normalizedQuery),
-        );
-        if (parentMatches) {
-          acc.push(item);
-        } else if (matchedChildren.length > 0) {
-          acc.push({ ...item, children: matchedChildren });
-        }
-        return acc;
-      }, []);
+      const matchedItems = group.items.filter((item) => item.label.toLowerCase().includes(normalizedQuery));
       return matchedItems.length > 0 ? { ...group, items: matchedItems } : null;
     }).filter((group): group is NavGroup => group !== null);
   }, [normalizedQuery]);
@@ -465,8 +435,8 @@ export default function AdminSidebar({ mobileOpen, setMobileOpen }: Props) {
     }
   };
 
-  const renderItem = (item: NavItem, { isCompact, isDrawer, nested = false }: { isCompact: boolean; isDrawer: boolean; nested?: boolean }) => {
-    const active = isItemActive(item);
+  const renderItem = (item: NavItem, { isCompact, isDrawer }: { isCompact: boolean; isDrawer: boolean }) => {
+    const active = isPathActive(item.href);
     const Icon = item.icon;
     const badgeCount = getBadgeCount(item.badge);
     const badgeDescription = item.badge === "unreadMessages" ? "unread" : "pending";
@@ -487,16 +457,10 @@ export default function AdminSidebar({ mobileOpen, setMobileOpen }: Props) {
         aria-current={active ? "page" : undefined}
         className={`group relative flex items-center rounded-lg transition-all duration-150 ${
           isCompact
-            ? nested
-              ? "mx-auto h-9 w-9 justify-center"
-              : "mx-auto h-10 w-10 justify-center"
+            ? "mx-auto h-10 w-10 justify-center"
             : isDrawer
-              ? nested
-                ? "min-h-[40px] gap-2.5 px-2.5 py-2 text-[13px]"
-                : "min-h-[42px] gap-3 px-3 py-2 text-sm"
-              : nested
-                ? "gap-2.5 px-2.5 py-1.5 text-xs"
-                : "gap-2.5 px-2.5 py-2 text-[13px]"
+              ? "min-h-[42px] gap-3 px-3 py-2 text-sm"
+              : "gap-2.5 px-2.5 py-2 text-[13px]"
         } ${
           active
             ? "bg-white/[0.1] font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]"
@@ -510,14 +474,10 @@ export default function AdminSidebar({ mobileOpen, setMobileOpen }: Props) {
           <span aria-hidden="true" className="absolute inset-0 rounded-lg ring-1 ring-inset ring-[#D4AF72]/40" />
         )}
         <Icon
-          size={isCompact ? (nested ? 16 : 18) : nested ? (isDrawer ? 16 : 14) : isDrawer ? 19 : 17}
+          size={isCompact ? 18 : isDrawer ? 19 : 17}
           weight={active ? "fill" : "regular"}
           className={`shrink-0 transition-colors ${
-            active
-              ? "text-[#E2C285]"
-              : nested
-                ? "text-zinc-400/90 group-hover:text-zinc-200"
-                : "text-zinc-400 group-hover:text-zinc-200"
+            active ? "text-[#E2C285]" : "text-zinc-400 group-hover:text-zinc-200"
           }`}
         />
         {!isCompact && <span className="min-w-0 flex-1 truncate">{item.label}</span>}
@@ -660,7 +620,7 @@ export default function AdminSidebar({ mobileOpen, setMobileOpen }: Props) {
           onScroll={isCompact ? () => setTooltip(null) : undefined}
           aria-label="Admin navigation"
           className={`admin-sidebar-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain py-3 ${
-            isCompact ? "space-y-2.5 px-2" : "space-y-4 px-3"
+            isCompact ? "space-y-2.5 px-2" : "space-y-3.5 px-3"
           }`}
         >
           {displayedGroups.length === 0 ? (
@@ -678,14 +638,17 @@ export default function AdminSidebar({ mobileOpen, setMobileOpen }: Props) {
             displayedGroups.map((group, groupIndex) => {
               const isCollapsed = isSearching ? false : !!collapsed[group.id];
               const groupBadgeTotal = getGroupBadgeTotal(group);
-              const visibleItems = isCompact
-                ? group.items.flatMap((item) => [item, ...(item.children ?? [])])
-                : group.items;
 
               return (
                 <div
                   key={group.id}
-                  className={isCompact && groupIndex > 0 ? "border-t border-white/[0.07] pt-2.5" : ""}
+                  className={
+                    groupIndex > 0
+                      ? isCompact
+                        ? "border-t border-white/[0.07] pt-2.5"
+                        : "border-t border-white/[0.06] pt-3"
+                      : ""
+                  }
                 >
                   {!isCompact && (
                     <button
@@ -693,7 +656,7 @@ export default function AdminSidebar({ mobileOpen, setMobileOpen }: Props) {
                       onClick={() => toggleGroup(group.id)}
                       aria-expanded={!isCollapsed}
                       aria-controls={`${isDrawer ? "mobile" : "desktop"}-nav-${group.id}`}
-                      className="mb-1 flex w-full items-center justify-between gap-2 rounded-md px-2 py-1 text-left text-[11px] font-semibold uppercase tracking-[0.12em] text-zinc-400 transition hover:bg-white/[0.04] hover:text-zinc-200"
+                      className="mb-1.5 flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-1 text-left text-[10px] font-bold uppercase tracking-[0.14em] text-zinc-400/90 transition hover:bg-white/[0.04] hover:text-zinc-200"
                     >
                       <span className="truncate">{group.heading}</span>
                       <span className="flex shrink-0 items-center gap-1.5">
@@ -703,7 +666,7 @@ export default function AdminSidebar({ mobileOpen, setMobileOpen }: Props) {
                           </span>
                         )}
                         <CaretDown
-                          size={12}
+                          size={11}
                           weight="bold"
                           className={`transition-transform duration-150 ${isCollapsed ? "-rotate-90" : ""}`}
                         />
@@ -716,25 +679,9 @@ export default function AdminSidebar({ mobileOpen, setMobileOpen }: Props) {
                     hidden={!isCompact && isCollapsed}
                     className={isCompact ? "space-y-1" : "space-y-0.5"}
                   >
-                    {visibleItems.map((item) => {
-                      const isNestedCompactItem =
-                        isCompact &&
-                        group.items.some((parent) => parent.children?.some((child) => child.href === item.href));
-                      return (
-                        <li key={item.href}>
-                          {renderItem(item, { isCompact, isDrawer, nested: isNestedCompactItem })}
-                          {!isCompact && item.children && item.children.length > 0 && (
-                            <ul className="ml-[18px] mt-0.5 space-y-0.5 border-l border-white/[0.09] pl-2.5">
-                              {item.children.map((child) => (
-                                <li key={child.href}>
-                                  {renderItem(child, { isCompact: false, isDrawer, nested: true })}
-                                </li>
-                              ))}
-                            </ul>
-                          )}
-                        </li>
-                      );
-                    })}
+                    {group.items.map((item) => (
+                      <li key={item.href}>{renderItem(item, { isCompact, isDrawer })}</li>
+                    ))}
                   </ul>
                 </div>
               );

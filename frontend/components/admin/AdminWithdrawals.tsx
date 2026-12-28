@@ -375,6 +375,7 @@ export default function AdminWithdrawals() {
         setDraftRequestId(generateRequestId());
       }
 
+      window.dispatchEvent(new Event("admin-sidebar-refresh"));
       void Promise.all([fetchBalance(), fetchWithdrawals()]);
     } catch (error) {
       setConfirmOpen(false);
@@ -403,6 +404,7 @@ export default function AdminWithdrawals() {
       } else {
         showToast(result.message || "Withdrawal accepted using original request ID.");
       }
+      window.dispatchEvent(new Event("admin-sidebar-refresh"));
       void Promise.all([fetchBalance(), fetchWithdrawals()]);
     } catch (error) {
       setFormError(error instanceof Error ? error.message : "Retry failed.");
@@ -546,9 +548,9 @@ export default function AdminWithdrawals() {
           </div>
         </section>
 
-        <div className="grid gap-5 lg:grid-cols-12">
+        <div className="grid gap-5 xl:grid-cols-12">
           {/* Payout Form */}
-          <section className="rounded-2xl border border-gray-200 bg-white p-5 shadow-2xs lg:col-span-5">
+          <section className="rounded-2xl border border-gray-200 bg-white p-5 shadow-2xs xl:col-span-5">
             <div className="flex items-center justify-between border-b border-gray-100 pb-3">
               <div>
                 <h2 className="text-sm font-bold text-gray-900">Initiate Withdrawal</h2>
@@ -690,7 +692,7 @@ export default function AdminWithdrawals() {
           </section>
 
           {/* Withdrawal History */}
-          <section className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-2xs lg:col-span-7">
+          <section className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-2xs xl:col-span-7">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 px-4 py-3 sm:px-5">
               <div>
                 <h2 className="text-sm font-bold text-gray-900">Withdrawal History</h2>
@@ -709,7 +711,9 @@ export default function AdminWithdrawals() {
                   className="rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-xs font-medium text-gray-700 outline-none"
                 >
                   <option value="ALL">All statuses</option>
+                  <option value="INITIATED">Initiated</option>
                   <option value="PENDING">Pending</option>
+                  <option value="WAITING_FOR_SETTLEMENT">Waiting for settlement</option>
                   <option value="UNCERTAIN">Uncertain (Retry)</option>
                   <option value="COMPLETED">Completed</option>
                   <option value="FAILED">Failed (Refunded)</option>
