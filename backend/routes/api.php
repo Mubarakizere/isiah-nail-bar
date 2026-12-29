@@ -26,10 +26,14 @@ use App\Http\Controllers\Api\V1\AdminRecallApiController;
 use App\Http\Controllers\Api\V1\CustomerLoyaltyApiController;
 use App\Http\Controllers\Api\V1\AdminLoyaltyApiController;
 use App\Http\Controllers\PaymentWebhookController;
+use App\Http\Controllers\ReawapWebhookController;
 
 // This API alias uses the same signed handler as /webhook/weflexfy.
 Route::post('/webhook/weflexfy', [PaymentWebhookController::class, 'handleWeFlexfyWebhook'])
     ->middleware('throttle:60,1');
+
+Route::post('/webhook/reawap', [ReawapWebhookController::class, 'handle'])
+    ->middleware('throttle:120,1');
 
 // V1 API Endpoints for Headless Next.js Frontend
 Route::prefix('v1')->group(function () {

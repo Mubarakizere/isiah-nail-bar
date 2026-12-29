@@ -406,6 +406,8 @@ class PaymentWebhookController extends Controller
         $customer = $booking->customer;
         $user = $customer?->user;
         $email = $user?->email ?? $customer?->email;
+        $customerPhone = $customer?->phone ?? $user?->phone;
+        $reawap = app(\App\Services\ReawapService::class);
 
         try {
             if ($email) {
@@ -416,6 +418,18 @@ class PaymentWebhookController extends Controller
         }
 
         try {
+            if ($customerPhone) {
+                $reawap->sendText(
+                    $customerPhone,
+                    \App\Support\WhatsAppMessages::bookingConfirmedCustomer($booking),
+                    "booking-confirmed-{$booking->id}-customer"
+                );
+            }
+        } catch (Throwable $exception) {
+            Log::warning('Booking confirmation WhatsApp could not be sent.', ['booking_id' => $booking->id]);
+        }
+
+        try {
             if ($booking->provider) {
                 foreach ($booking->provider->getNotificationEmails() as $providerEmail) {
                     Mail::to($providerEmail)->send(new ProviderNewBooking($booking));
@@ -423,6 +437,19 @@ class PaymentWebhookController extends Controller
             }
         } catch (Throwable $exception) {
             Log::warning('Provider booking email could not be sent.', ['booking_id' => $booking->id]);
+        }
+
+        try {
+            $providerPhone = $booking->provider?->phone;
+            if ($providerPhone) {
+                $reawap->sendText(
+                    $providerPhone,
+                    \App\Support\WhatsAppMessages::bookingConfirmedProvider($booking),
+                    "booking-confirmed-{$booking->id}-provider"
+                );
+            }
+        } catch (Throwable $exception) {
+            Log::warning('Provider booking WhatsApp could not be sent.', ['booking_id' => $booking->id]);
         }
     }
 }

@@ -282,6 +282,19 @@ class AdminRecallApiController extends Controller
                 'sent_at'         => now(),
             ]);
 
+            $phone = $customer->phone ?? $customer->user?->phone;
+            if ($phone) {
+                try {
+                    app(\App\Services\ReawapService::class)->sendText(
+                        $phone,
+                        \App\Support\WhatsAppMessages::rebookingReminder($lastBooking),
+                        "rebooking-manual-{$lastBooking->id}-".now()->format('Ymd')
+                    );
+                } catch (Throwable $waException) {
+                    Log::warning("Manual rebooking WhatsApp error for customer {$customerId}: " . $waException->getMessage());
+                }
+            }
+
             return response()->json([
                 'success' => true,
                 'message' => "Re-booking reminder email sent to {$email}.",

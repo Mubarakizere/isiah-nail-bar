@@ -170,6 +170,18 @@ class AdminManualBookingApiController extends Controller
             }
         }
 
+        if ($customer->phone) {
+            try {
+                app(\App\Services\ReawapService::class)->sendText(
+                    $customer->phone,
+                    \App\Support\WhatsAppMessages::bookingManualCustomer($booking),
+                    "booking-manual-{$booking->id}-customer"
+                );
+            } catch (\Throwable $exception) {
+                report($exception);
+            }
+        }
+
         $message = $emailRequested
             ? ($emailSent
                 ? 'Booking created successfully. Confirmation email sent to the customer.'

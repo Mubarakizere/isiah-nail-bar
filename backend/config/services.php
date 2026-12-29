@@ -57,6 +57,12 @@ return [
         'place_id' => env('GOOGLE_PLACE_ID'),
     ],
 
-
+    'reawap' => [
+        'enabled'         => filter_var(env('REAWAP_ENABLED', true), FILTER_VALIDATE_BOOLEAN),
+        'api_key'         => env('REAWAP_API_KEY'),
+        'base_url'        => env('REAWAP_BASE_URL', 'https://reawap.com/api/v1'),
+        'default_country' => env('REAWAP_DEFAULT_COUNTRY', 'RW'),
+        'webhook_secret'  => env('REAWAP_WEBHOOK_SECRET'),
+    ],
 
 ];

@@ -328,13 +328,26 @@ class AdminApiController extends Controller
         $booking->status = $validated['status'];
         $booking->save();
 
-        // Send review invitation mail if status transitioned to completed
+        // Send review invitation mail & WhatsApp if status transitioned to completed
         if ($oldStatus !== 'completed' && $booking->status === 'completed') {
             if ($booking->customer && $booking->customer->user && $booking->customer->user->email) {
                 try {
                     Mail::to($booking->customer->user->email)->send(new RequestReviewMail($booking));
                 } catch (\Throwable $e) {
                     Log::warning('Review email send failed: ' . $e->getMessage());
+                }
+            }
+
+            $customerPhone = $booking->customer?->phone ?? $booking->customer?->user?->phone;
+            if ($customerPhone) {
+                try {
+                    app(\App\Services\ReawapService::class)->sendText(
+                        $customerPhone,
+                        \App\Support\WhatsAppMessages::reviewRequest($booking),
+                        "booking-review-{$booking->id}"
+                    );
+                } catch (\Throwable $e) {
+                    Log::warning('Review WhatsApp send failed: ' . $e->getMessage());
                 }
             }
 

@@ -5,6 +5,8 @@ namespace App\Jobs;
 use App\Mail\BookingReminderMail;
 use App\Mail\ProviderBookingReminderMail;
 use App\Models\Booking;
+use App\Services\ReawapService;
+use App\Support\WhatsAppMessages;
 use Carbon\Carbon;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
@@ -70,6 +72,20 @@ class SendBookingReminder implements ShouldQueue, ShouldBeUnique
             Log::notice('Booking reminder has no customer email address.', ['booking_id' => $booking->id]);
         }
 
+        $customerPhone = $customer?->phone ?? $user?->phone;
+        if ($customerPhone) {
+            $this->sendOnce($booking, 'customer_whatsapp', function () use ($customerPhone, $booking): void {
+                app(ReawapService::class)->sendText(
+                    $customerPhone,
+                    WhatsAppMessages::bookingReminderCustomer($booking),
+                    "booking-reminder-{$booking->id}-customer",
+                    null,
+                    null,
+                    true
+                );
+            }, $failedChannels);
+        }
+
         if ($provider) {
             foreach (array_unique($provider->getNotificationEmails()) as $providerEmail) {
                 if (!is_string($providerEmail) || trim($providerEmail) === '') {
@@ -79,6 +95,19 @@ class SendBookingReminder implements ShouldQueue, ShouldBeUnique
                 $emailKey = 'provider_email_'.hash('sha256', strtolower(trim($providerEmail)));
                 $this->sendOnce($booking, $emailKey, function () use ($providerEmail, $booking): void {
                     Mail::to($providerEmail)->send(new ProviderBookingReminderMail($booking));
+                }, $failedChannels);
+            }
+
+            if (is_string($provider->phone) && trim($provider->phone) !== '') {
+                $this->sendOnce($booking, 'provider_whatsapp', function () use ($provider, $booking): void {
+                    app(ReawapService::class)->sendText(
+                        $provider->phone,
+                        WhatsAppMessages::bookingReminderProvider($booking),
+                        "booking-reminder-{$booking->id}-provider",
+                        null,
+                        null,
+                        true
+                    );
                 }, $failedChannels);
             }
         }

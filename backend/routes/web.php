@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\PaymentController;
 use App\Http\Controllers\PaymentWebhookController;
+use App\Http\Controllers\ReawapWebhookController;
 use App\Http\Controllers\SitemapController;
 use Illuminate\Foundation\Http\Middleware\HandlePrecognitiveRequests;
 use Illuminate\Http\Request;
@@ -24,6 +25,15 @@ Route::post('/webhook/weflexfy', [PaymentWebhookController::class, 'handleWeFlex
         HandlePrecognitiveRequests::class,
     ])
     ->name('weflexfy.webhook');
+
+Route::post('/webhook/reawap', [ReawapWebhookController::class, 'handle'])
+    ->middleware('throttle:120,1')
+    ->withoutMiddleware([
+        \Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class,
+        \Illuminate\Foundation\Http\Middleware\VerifyCsrfToken::class,
+        HandlePrecognitiveRequests::class,
+    ])
+    ->name('reawap.webhook');
 
 Route::get('/', fn () => $frontendRedirect('/'))->name('home');
 Route::get('/dashboard', fn () => $frontendRedirect('/dashboard'))->name('dashboard');

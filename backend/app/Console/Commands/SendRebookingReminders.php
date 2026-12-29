@@ -66,46 +66,70 @@ class SendRebookingReminders extends Command
                 continue;
             }
 
-            // Determine recipient email
+            // Determine recipient email and phone
             $email = $customer->email ?? $customer->user?->email;
-            if (!$email) {
-                $this->warn("Customer #{$customer->id} ({$customer->name}) has no email address. Recall logged for staff phone call.");
+            $phone = $customer->phone ?? $customer->user?->phone;
+            if (!$email && !$phone) {
+                $this->warn("Customer #{$customer->id} ({$customer->name}) has no email or phone. Recall logged for staff follow-up.");
                 $recall->save();
                 continue;
             }
 
-            try {
-                Mail::to($email)->send(new RebookingReminderMail($booking));
+            $sentAny = false;
+            if ($email) {
+                try {
+                    Mail::to($email)->send(new RebookingReminderMail($booking));
 
-                $recall->email_reminder_sent_at = now();
-                $recall->save();
+                    $recall->email_reminder_sent_at = now();
+                    $recall->save();
 
-                EmailLog::create([
-                    'recipient_email' => $email,
-                    'recipient_name'  => $customer->name,
-                    'recipient_type'  => 'customer',
-                    'subject'         => "It's Been 3 Weeks! Time for a Fresh Set or Refill? - Isaiah Nail Bar",
-                    'email_type'      => 'rebooking_reminder_3w',
-                    'booking_id'      => $booking->id,
-                    'status'          => 'sent',
-                    'sent_at'         => now(),
-                ]);
+                    EmailLog::create([
+                        'recipient_email' => $email,
+                        'recipient_name'  => $customer->name,
+                        'recipient_type'  => 'customer',
+                        'subject'         => "It's Been 3 Weeks! Time for a Fresh Set or Refill? - Isaiah Nail Bar",
+                        'email_type'      => 'rebooking_reminder_3w',
+                        'booking_id'      => $booking->id,
+                        'status'          => 'sent',
+                        'sent_at'         => now(),
+                    ]);
 
+                    $sentAny = true;
+                    $this->info("Sent rebooking reminder email to {$customer->name} ({$email})");
+                } catch (Throwable $e) {
+                    Log::error("Failed to send 3-week rebooking reminder to {$email}: " . $e->getMessage());
+
+                    EmailLog::create([
+                        'recipient_email' => $email,
+                        'recipient_name'  => $customer->name,
+                        'recipient_type'  => 'customer',
+                        'subject'         => "It's Been 3 Weeks! Time for a Fresh Set or Refill? - Isaiah Nail Bar",
+                        'email_type'      => 'rebooking_reminder_3w',
+                        'booking_id'      => $booking->id,
+                        'status'          => 'failed',
+                        'error_message'   => $e->getMessage(),
+                    ]);
+                }
+            }
+
+            if ($phone) {
+                try {
+                    $waResult = app(\App\Services\ReawapService::class)->sendText(
+                        $phone,
+                        \App\Support\WhatsAppMessages::rebookingReminder($booking),
+                        "rebooking-reminder-{$booking->id}-customer"
+                    );
+                    if (!empty($waResult['sent'])) {
+                        $sentAny = true;
+                        $this->info("Sent rebooking reminder WhatsApp to {$customer->name} ({$phone})");
+                    }
+                } catch (Throwable $e) {
+                    Log::warning("Failed to send 3-week rebooking WhatsApp to {$phone}: " . $e->getMessage());
+                }
+            }
+
+            if ($sentAny) {
                 $sentCount++;
-                $this->info("Sent rebooking reminder email to {$customer->name} ({$email})");
-            } catch (Throwable $e) {
-                Log::error("Failed to send 3-week rebooking reminder to {$email}: " . $e->getMessage());
-
-                EmailLog::create([
-                    'recipient_email' => $email,
-                    'recipient_name'  => $customer->name,
-                    'recipient_type'  => 'customer',
-                    'subject'         => "It's Been 3 Weeks! Time for a Fresh Set or Refill? - Isaiah Nail Bar",
-                    'email_type'      => 'rebooking_reminder_3w',
-                    'booking_id'      => $booking->id,
-                    'status'          => 'failed',
-                    'error_message'   => $e->getMessage(),
-                ]);
             }
         }
 
