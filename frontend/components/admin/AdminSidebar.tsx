@@ -135,10 +135,16 @@ const GROUPS: NavGroup[] = [
   },
 ];
 
-// Keep all sections expanded by default so key features like Withdrawals are immediately visible.
-const DEFAULT_COLLAPSED: Record<string, boolean> = {};
-// Versioned key clears stale collapsed preferences from earlier sidebar layouts.
-const PREFERENCES_KEY = "isaiah-admin-sidebar-prefs-v2";
+// Keep sections collapsed by default so only the active route's section opens on refresh.
+const DEFAULT_COLLAPSED: Record<string, boolean> = {
+  operations: true,
+  finance: true,
+  "catalog-team": true,
+  "client-care": true,
+  "website-system": true,
+};
+// Versioned key clears stale expanded/collapsed preferences from earlier layouts.
+const PREFERENCES_KEY = "isaiah-admin-sidebar-prefs-v3";
 
 interface Props {
   mobileOpen: boolean;
@@ -208,10 +214,7 @@ export default function AdminSidebar({ mobileOpen, setMobileOpen }: Props) {
     try {
       const saved = localStorage.getItem(PREFERENCES_KEY);
       if (saved) {
-        const preferences = JSON.parse(saved) as { collapsed?: Record<string, boolean>; compact?: boolean };
-        if (preferences.collapsed && typeof preferences.collapsed === "object") {
-          setCollapsed({ ...DEFAULT_COLLAPSED, ...preferences.collapsed });
-        }
+        const preferences = JSON.parse(saved) as { compact?: boolean };
         if (typeof preferences.compact === "boolean") setCompact(preferences.compact);
       }
     } catch {
@@ -224,11 +227,12 @@ export default function AdminSidebar({ mobileOpen, setMobileOpen }: Props) {
   useEffect(() => {
     if (!preferencesLoaded) return;
     try {
-      localStorage.setItem(PREFERENCES_KEY, JSON.stringify({ collapsed, compact }));
+      // Persist compact rail mode only; section groups reset cleanly on refresh so only the active group is open.
+      localStorage.setItem(PREFERENCES_KEY, JSON.stringify({ compact }));
     } catch {
       // Navigation remains usable if storage is disabled.
     }
-  }, [collapsed, compact, preferencesLoaded]);
+  }, [compact, preferencesLoaded]);
 
   useEffect(() => {
     if (compact) setSearchQuery("");
@@ -275,9 +279,10 @@ export default function AdminSidebar({ mobileOpen, setMobileOpen }: Props) {
 
   useEffect(() => {
     const activeGroup = GROUPS.find(groupIsActive);
-    if (activeGroup) {
-      setCollapsed((current) => (current[activeGroup.id] ? { ...current, [activeGroup.id]: false } : current));
-    }
+    setCollapsed({
+      ...DEFAULT_COLLAPSED,
+      ...(activeGroup ? { [activeGroup.id]: false } : { operations: false }),
+    });
   }, [groupIsActive]);
 
   useEffect(() => {

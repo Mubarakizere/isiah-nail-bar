@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import Link from "next/link";
 import {
   ArrowsClockwise,
   Bank,
@@ -11,7 +10,10 @@ import {
   Clock,
   Copy,
   DeviceMobile,
-  Info,
+  Eye,
+  EyeSlash,
+  LockSimple,
+  MagnifyingGlass,
   PaperPlaneTilt,
   ShieldCheck,
   Wallet,
@@ -70,8 +72,6 @@ interface WithdrawalsStats {
 interface WithdrawalsResponse {
   success: boolean;
   configured: boolean;
-  has_access_key: boolean;
-  has_secret_key: boolean;
   providers: ProviderOption[];
   limits: { min_amount: number; max_amount: number; currency: string };
   data: WithdrawalRecord[];
@@ -95,6 +95,8 @@ const DEFAULT_PROVIDERS: ProviderOption[] = [
   { code: "AB BANK", label: "AB Bank Rwanda", kind: "bank", hint: "Bank account number (keep leading zeros)" },
   { code: "UNGUKA", label: "Unguka Bank", kind: "bank", hint: "Bank account number (keep leading zeros)" },
 ];
+
+const QUICK_AMOUNTS = [10_000, 25_000, 50_000, 100_000];
 
 const EMPTY_META = { current_page: 1, last_page: 1, per_page: 15, total: 0 };
 const EMPTY_STATS: WithdrawalsStats = {
@@ -137,6 +139,12 @@ function formatDate(value: string | null): string {
   return new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short" }).format(parsed);
 }
 
+function maskAccount(account: string): string {
+  const clean = account.trim();
+  if (clean.length <= 4) return "••••";
+  return `•••• ${clean.slice(-4)}`;
+}
+
 function statusPillClass(status: string): string {
   switch (status.toUpperCase()) {
     case "COMPLETED":
@@ -155,6 +163,17 @@ function statusPillClass(status: string): string {
   }
 }
 
+function formatStatusLabel(status: string): string {
+  switch (status.toUpperCase()) {
+    case "WAITING_FOR_SETTLEMENT":
+      return "Settling";
+    case "UNCERTAIN":
+      return "Retry Needed";
+    default:
+      return status.replace(/_/g, " ");
+  }
+}
+
 function generateRequestId(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
     return crypto.randomUUID();
@@ -168,12 +187,11 @@ function generateRequestId(): string {
 
 export default function AdminWithdrawals() {
   const [configured, setConfigured] = useState(false);
-  const [hasAccessKey, setHasAccessKey] = useState(false);
-  const [hasSecretKey, setHasSecretKey] = useState(false);
 
   const [balanceData, setBalanceData] = useState<WalletBalanceData | null>(null);
   const [balanceLoading, setBalanceLoading] = useState(true);
   const [balanceError, setBalanceError] = useState<string | null>(null);
+  const [hideBalance, setHideBalance] = useState(false);
 
   const [providers, setProviders] = useState<ProviderOption[]>(DEFAULT_PROVIDERS);
   const [limits, setLimits] = useState({ min_amount: 500, max_amount: 10_000_000, currency: "RWF" });
@@ -182,19 +200,23 @@ export default function AdminWithdrawals() {
   const [stats, setStats] = useState<WithdrawalsStats>(EMPTY_STATS);
   const [page, setPage] = useState(1);
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
+  const [searchQuery, setSearchQuery] = useState("");
   const [listLoading, setListLoading] = useState(true);
   const [listError, setListError] = useState<string | null>(null);
 
+  const [channel, setChannel] = useState<"mobile" | "bank">("mobile");
   const [destinationProvider, setDestinationProvider] = useState("MTN");
   const [recipientAccount, setRecipientAccount] = useState("");
   const [amountInput, setAmountInput] = useState("");
   const [notes, setNotes] = useState("");
   const [draftRequestId, setDraftRequestId] = useState<string>(() => generateRequestId());
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [confirmChecked, setConfirmChecked] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [retryingId, setRetryingId] = useState<number | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [selectedRecord, setSelectedRecord] = useState<WithdrawalRecord | null>(null);
+  const [revealDetailAccount, setRevealDetailAccount] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   const showToast = useCallback((message: string) => {
@@ -215,8 +237,6 @@ export default function AdminWithdrawals() {
       const result = await readJson(response);
       if (signal?.aborted) return;
       setConfigured(Boolean(result.configured));
-      setHasAccessKey(Boolean(result.has_access_key));
-      setHasSecretKey(Boolean(result.has_secret_key));
       setBalanceData(result.data ?? null);
     } catch (error) {
       if (signal?.aborted) return;
@@ -242,8 +262,6 @@ export default function AdminWithdrawals() {
       const result = (await readJson(response)) as WithdrawalsResponse;
       if (signal?.aborted) return;
       setConfigured(Boolean(result.configured));
-      setHasAccessKey(Boolean(result.has_access_key));
-      setHasSecretKey(Boolean(result.has_secret_key));
       if (Array.isArray(result.providers) && result.providers.length > 0) {
         setProviders(result.providers);
       }
@@ -253,7 +271,7 @@ export default function AdminWithdrawals() {
       setStats(result.stats || EMPTY_STATS);
     } catch (error) {
       if (signal?.aborted) return;
-      setListError(error instanceof Error ? error.message : "Could not load withdrawals.");
+      setListError(error instanceof Error ? error.message : "Could not load withdrawal history.");
       setWithdrawals([]);
     } finally {
       if (!signal?.aborted) setListLoading(false);
@@ -272,13 +290,39 @@ export default function AdminWithdrawals() {
     return () => controller.abort();
   }, [fetchWithdrawals]);
 
-  const activeProvider = useMemo(
-    () => providers.find((item) => item.code === destinationProvider) ?? providers[0],
-    [providers, destinationProvider]
-  );
+  useEffect(() => {
+    if (!confirmOpen && !selectedRecord) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (confirmOpen && !submitting) {
+        setConfirmOpen(false);
+        setConfirmChecked(false);
+      } else if (selectedRecord) {
+        setSelectedRecord(null);
+        setRevealDetailAccount(false);
+      }
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [confirmOpen, selectedRecord, submitting]);
 
   const mobileProviders = useMemo(() => providers.filter((p) => p.kind === "mobile"), [providers]);
   const bankProviders = useMemo(() => providers.filter((p) => p.kind === "bank"), [providers]);
+
+  const activeProvider = useMemo(
+    () => providers.find((item) => item.code === destinationProvider) ?? providers[0],
+    [providers, destinationProvider],
+  );
+
+  const switchChannel = (nextChannel: "mobile" | "bank") => {
+    setChannel(nextChannel);
+    setFormError(null);
+    const list = nextChannel === "mobile" ? mobileProviders : bankProviders;
+    if (list.length > 0 && !list.some((item) => item.code === destinationProvider)) {
+      setDestinationProvider(list[0].code);
+      setRecipientAccount("");
+    }
+  };
 
   const parsedAmount = useMemo(() => {
     if (!amountInput.trim()) return 0;
@@ -287,15 +331,30 @@ export default function AdminWithdrawals() {
   }, [amountInput]);
 
   const currentFee = balanceData?.disbursementFeeAmount ?? 0;
+  const maxWithdrawable = balanceData ? Math.max(0, Math.min(limits.max_amount, balanceData.balance - currentFee)) : 0;
   const totalDeducted = Number.isFinite(parsedAmount) && parsedAmount > 0 ? parsedAmount + currentFee : 0;
   const exceedsBalance = balanceData !== null && totalDeducted > balanceData.balance;
 
+  const visibleWithdrawals = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return withdrawals;
+    return withdrawals.filter((item) =>
+      [
+        item.destination_provider,
+        item.disbursement_ref ?? "",
+        item.notes ?? "",
+        item.recipient_account.slice(-4),
+        item.status,
+      ].some((field) => field.toLowerCase().includes(q)),
+    );
+  }, [withdrawals, searchQuery]);
+
   const validateBeforeConfirm = (): string | null => {
     if (!configured) {
-      return "Add WEFLEXFY_COMPANY_ACCESS_KEY and WEFLEXFY_COMPANY_SECRET_KEY in backend/.env first.";
+      return "Payout transfers are not active yet. Please contact your system administrator.";
     }
     if (!balanceData) {
-      return "Refresh the company wallet balance before submitting a withdrawal.";
+      return "Refresh the wallet balance before submitting a withdrawal.";
     }
     const trimmedAccount = activeProvider.kind === "mobile"
       ? recipientAccount.replace(/\s+/g, "")
@@ -331,11 +390,12 @@ export default function AdminWithdrawals() {
       setFormError(error);
       return;
     }
+    setConfirmChecked(false);
     setConfirmOpen(true);
   };
 
   const handleConfirmSubmit = async () => {
-    if (!balanceData) return;
+    if (!balanceData || !confirmChecked) return;
     setSubmitting(true);
     setFormError(null);
     const cleanAccount = activeProvider.kind === "mobile"
@@ -361,14 +421,15 @@ export default function AdminWithdrawals() {
       });
       const result = await readJson(response);
       setConfirmOpen(false);
+      setConfirmChecked(false);
 
       if (response.status === 202 || result.uncertain) {
         setFormError(
-          result.message || "Gateway outcome was uncertain. Use 'Retry Same ID' in the history table instead of submitting a new payout."
+          result.message || "Confirmation delayed. Use 'Retry' in the history list instead of sending a new payout.",
         );
         setDraftRequestId(generateRequestId());
       } else {
-        showToast(result.message || "Withdrawal queued with WeFlexy.");
+        showToast(result.message || "Withdrawal queued successfully.");
         setRecipientAccount("");
         setAmountInput("");
         setNotes("");
@@ -379,9 +440,8 @@ export default function AdminWithdrawals() {
       void Promise.all([fetchBalance(), fetchWithdrawals()]);
     } catch (error) {
       setConfirmOpen(false);
-      const message = error instanceof Error ? error.message : "Withdrawal could not be submitted.";
-      setFormError(message);
-      // Refresh balance in case the fixed disbursement fee changed (HTTP 400) or request was rejected.
+      setConfirmChecked(false);
+      setFormError(error instanceof Error ? error.message : "Withdrawal could not be submitted.");
       setDraftRequestId(generateRequestId());
       void Promise.all([fetchBalance(), fetchWithdrawals()]);
     } finally {
@@ -400,9 +460,9 @@ export default function AdminWithdrawals() {
       });
       const result = await readJson(response);
       if (response.status === 202 || result.uncertain) {
-        setFormError(result.message || "Still awaiting a confirmed response. Try again shortly with the same request ID.");
+        setFormError(result.message || "Still awaiting confirmation. Please try retrying shortly.");
       } else {
-        showToast(result.message || "Withdrawal accepted using original request ID.");
+        showToast(result.message || "Withdrawal queued successfully.");
       }
       window.dispatchEvent(new Event("admin-sidebar-refresh"));
       void Promise.all([fetchBalance(), fetchWithdrawals()]);
@@ -414,6 +474,11 @@ export default function AdminWithdrawals() {
     }
   };
 
+  const openDetails = (record: WithdrawalRecord) => {
+    setRevealDetailAccount(false);
+    setSelectedRecord(record);
+  };
+
   const copyText = async (text: string, label: string) => {
     try {
       await navigator.clipboard.writeText(text);
@@ -423,6 +488,10 @@ export default function AdminWithdrawals() {
     }
   };
 
+  const cleanRecipientForConfirm = activeProvider.kind === "mobile"
+    ? recipientAccount.replace(/\s+/g, "")
+    : recipientAccount.trim();
+
   const firstResult = meta.total === 0 ? 0 : (meta.current_page - 1) * meta.per_page + 1;
   const lastResult = Math.min(meta.current_page * meta.per_page, meta.total);
 
@@ -430,174 +499,276 @@ export default function AdminWithdrawals() {
     <div className="flex min-w-0 flex-1 flex-col bg-gray-50 pb-16">
       <AdminHeader
         title="Wallet & Withdrawals"
-        subtitle="Disburse company wallet funds to Rwanda mobile money or bank accounts"
+        subtitle="Manage company wallet balance and secure payouts"
       />
 
       {toast && (
         <div
           role="status"
-          className="fixed bottom-5 right-5 z-[100] max-w-[calc(100vw-2.5rem)] rounded-xl bg-gray-900 px-4 py-3 text-xs font-semibold text-white shadow-xl"
+          className="fixed bottom-5 right-5 z-[100] flex max-w-[calc(100vw-2.5rem)] items-center gap-2 rounded-xl bg-[#121114] px-4 py-3 text-xs font-semibold text-white shadow-xl ring-1 ring-white/10"
         >
-          {toast}
+          <CheckCircle size={15} weight="fill" className="shrink-0 text-[#E2C285]" />
+          <span>{toast}</span>
         </div>
       )}
 
       <div className="mx-auto w-full max-w-7xl space-y-5 p-4 sm:p-6">
-        {!configured && (
-          <section className="rounded-2xl border border-amber-200 bg-amber-50/90 p-4 text-xs text-amber-950 shadow-2xs sm:p-5">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-              <div className="flex items-start gap-3">
-                <span className="mt-0.5 rounded-lg bg-amber-100 p-2 text-amber-700">
-                  <Info size={18} />
-                </span>
-                <div className="space-y-1.5">
-                  <h2 className="text-sm font-bold text-amber-950">
-                    Company withdrawal keys are not configured yet
-                  </h2>
-                  <p className="leading-relaxed text-amber-900">
-                    Payment collection uses your <strong>App keys</strong>, but wallet withdrawals require your{" "}
-                    <strong>Company keys</strong> from{" "}
-                    <span className="font-semibold">Weflexfy Dashboard &rarr; Companies &rarr; Integration</span>{" "}
-                    (company must be active, approved, and wallet-enabled).
-                  </p>
-                  <div className="flex flex-wrap gap-3 pt-1 text-[11px] font-medium">
-                    <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 ${hasAccessKey ? "bg-emerald-100 text-emerald-800" : "bg-white text-amber-900 ring-1 ring-amber-300"}`}>
-                      {hasAccessKey ? <CheckCircle size={13} /> : <Clock size={13} />}
-                      WEFLEXFY_COMPANY_ACCESS_KEY
-                    </span>
-                    <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 ${hasSecretKey ? "bg-emerald-100 text-emerald-800" : "bg-white text-amber-900 ring-1 ring-amber-300"}`}>
-                      {hasSecretKey ? <CheckCircle size={13} /> : <Clock size={13} />}
-                      WEFLEXFY_COMPANY_SECRET_KEY
-                    </span>
-                  </div>
+        {/* Top Hero Wallet Summary & KPIs */}
+        <section className="grid gap-4 lg:grid-cols-12">
+          {/* Primary Obsidian-Gold Balance Card */}
+          <div className="relative flex flex-col justify-between overflow-hidden rounded-2xl border border-[#B8975A]/25 bg-[#121114] p-5 text-white shadow-lg lg:col-span-5">
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -right-12 -top-12 h-40 w-40 rounded-full bg-[#B8975A]/20 blur-3xl"
+            />
+            <div className="relative flex items-start justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#D8BC87]">
+                    Company Wallet
+                  </span>
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                      configured
+                        ? "bg-emerald-500/15 text-emerald-300 ring-1 ring-inset ring-emerald-400/25"
+                        : "bg-amber-500/15 text-amber-200 ring-1 ring-inset ring-amber-400/25"
+                    }`}
+                  >
+                    <span className={`h-1.5 w-1.5 rounded-full ${configured ? "bg-emerald-400" : "bg-amber-400"}`} />
+                    {configured ? "Active" : "Setup Pending"}
+                  </span>
                 </div>
+                <div className="mt-3 flex items-center gap-2.5">
+                  <p className="text-2xl font-bold tracking-tight tabular-nums sm:text-3xl">
+                    {balanceLoading
+                      ? "Loading…"
+                      : !configured
+                        ? "Unavailable"
+                        : hideBalance
+                          ? "•••••••• RWF"
+                          : balanceData
+                            ? formatRwf(balanceData.balance)
+                            : "Unavailable"}
+                  </p>
+                  {balanceData && (
+                    <button
+                      type="button"
+                      onClick={() => setHideBalance((hidden) => !hidden)}
+                      aria-label={hideBalance ? "Show balance" : "Hide balance"}
+                      title={hideBalance ? "Show balance" : "Hide balance"}
+                      className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-zinc-400 transition hover:bg-white/10 hover:text-white"
+                    >
+                      {hideBalance ? <Eye size={16} /> : <EyeSlash size={16} />}
+                    </button>
+                  )}
+                </div>
+                {balanceError && configured && (
+                  <p className="mt-1.5 text-[11px] text-rose-300">{balanceError}</p>
+                )}
               </div>
-              <Link
-                href="/admin/webhooks"
-                className="inline-flex shrink-0 items-center justify-center rounded-lg border border-amber-300 bg-white px-3 py-2 text-xs font-semibold text-amber-900 transition hover:bg-amber-100"
+
+              <button
+                type="button"
+                onClick={() => void fetchBalance()}
+                disabled={balanceLoading}
+                title="Refresh balance"
+                aria-label="Refresh wallet balance"
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/[0.06] text-zinc-200 transition hover:bg-white/[0.12] disabled:opacity-50"
               >
-                View Webhook Logs
-              </Link>
+                <ArrowsClockwise size={17} className={balanceLoading ? "animate-spin" : ""} />
+              </button>
+            </div>
+
+            <div className="relative mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-3.5 text-[11px] text-zinc-400">
+              <span className="inline-flex items-center gap-1.5">
+                <LockSimple size={13} className="text-[#D8BC87]" />
+                Encrypted &amp; admin-protected payouts
+              </span>
+              <span className="tabular-nums text-zinc-300">
+                {balanceData ? `Max: ${formatRwf(maxWithdrawable)}` : `${limits.currency} Wallet`}
+              </span>
+            </div>
+          </div>
+
+          {/* Secondary Metric Cards */}
+          <div className="grid gap-3 sm:grid-cols-3 lg:col-span-7">
+            <div className="flex flex-col justify-between rounded-2xl border border-gray-200 bg-white p-4 shadow-2xs">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Fixed Fee</span>
+                <span className="rounded-lg bg-gray-100 p-2 text-gray-700">
+                  <Wallet size={16} />
+                </span>
+              </div>
+              <div className="mt-3">
+                <p className="text-xl font-bold tabular-nums text-gray-900">
+                  {balanceLoading ? "—" : balanceData ? formatRwf(balanceData.disbursementFeeAmount) : "—"}
+                </p>
+                <p className="mt-0.5 text-[11px] text-gray-500">Added on top per transfer</p>
+              </div>
+            </div>
+
+            <div className="flex flex-col justify-between rounded-2xl border border-gray-200 bg-white p-4 shadow-2xs">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Pending</span>
+                <span className="rounded-lg bg-amber-50 p-2 text-amber-700">
+                  <Clock size={16} />
+                </span>
+              </div>
+              <div className="mt-3">
+                <p className="text-xl font-bold tabular-nums text-gray-900">
+                  {listLoading ? "—" : stats.pending + stats.uncertain}
+                </p>
+                <p className="mt-0.5 text-[11px] text-gray-500">
+                  {listLoading
+                    ? ""
+                    : stats.uncertain > 0
+                      ? `${stats.uncertain} need${stats.uncertain === 1 ? "s" : ""} retry`
+                      : `${formatRwf(stats.reserved_amount)} reserved`}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-col justify-between rounded-2xl border border-gray-200 bg-white p-4 shadow-2xs">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Total Paid Out</span>
+                <span className="rounded-lg bg-emerald-50 p-2 text-emerald-700">
+                  <CheckCircle size={16} />
+                </span>
+              </div>
+              <div className="mt-3">
+                <p className="text-xl font-bold tabular-nums text-gray-900">
+                  {listLoading ? "—" : hideBalance ? "••••••" : formatRwf(stats.total_disbursed)}
+                </p>
+                <p className="mt-0.5 text-[11px] text-gray-500">
+                  {listLoading ? "" : `${stats.completed} completed`}
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Clean Status Banner when Payouts Are Not Activated (no key names or internal details exposed) */}
+        {!configured && (
+          <section className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50/90 p-4 text-xs text-amber-950 shadow-2xs">
+            <span className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-700">
+              <ShieldCheck size={17} />
+            </span>
+            <div className="space-y-1">
+              <h2 className="text-sm font-bold text-amber-950">Payout service is currently paused</h2>
+              <p className="leading-relaxed text-amber-900/90">
+                Outgoing transfers have not been activated for this workspace yet. Please contact your system
+                administrator to finish connecting the payout account. Existing withdrawal history remains visible
+                below.
+              </p>
             </div>
           </section>
         )}
 
-        {/* KPI Cards */}
-        <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="flex items-center justify-between rounded-xl border border-gray-200 bg-white p-4 shadow-2xs">
-            <div className="min-w-0">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Wallet Balance</p>
-              <p className="mt-1 truncate text-xl font-bold tabular-nums text-gray-900">
-                {balanceLoading ? "Loading…" : balanceData ? formatRwf(balanceData.balance) : "Unavailable"}
-              </p>
-              {balanceError && <p className="mt-0.5 truncate text-[11px] text-rose-600">{balanceError}</p>}
-            </div>
-            <button
-              type="button"
-              onClick={() => void fetchBalance()}
-              disabled={balanceLoading}
-              title="Refresh balance"
-              aria-label="Refresh wallet balance"
-              className="shrink-0 rounded-lg bg-blue-50 p-2.5 text-blue-700 transition hover:bg-blue-100 disabled:opacity-50"
-            >
-              <ArrowsClockwise size={18} className={balanceLoading ? "animate-spin" : ""} />
-            </button>
-          </div>
-
-          <div className="flex items-center justify-between rounded-xl border border-gray-200 bg-white p-4 shadow-2xs">
-            <div>
-              <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Fixed Payout Fee</p>
-              <p className="mt-1 text-xl font-bold tabular-nums text-gray-900">
-                {balanceLoading ? "—" : balanceData ? formatRwf(balanceData.disbursementFeeAmount) : "—"}
-              </p>
-              <p className="mt-0.5 text-[11px] text-gray-400">Added on top of payout amount</p>
-            </div>
-            <span className="rounded-lg bg-gray-100 p-2.5 text-gray-700">
-              <Wallet size={18} />
-            </span>
-          </div>
-
-          <div className="flex items-center justify-between rounded-xl border border-gray-200 bg-white p-4 shadow-2xs">
-            <div>
-              <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Pending / Reserved</p>
-              <p className="mt-1 text-xl font-bold tabular-nums text-gray-900">
-                {listLoading ? "—" : stats.pending}
-              </p>
-              <p className="mt-0.5 text-[11px] text-gray-400">
-                {listLoading ? "" : `${formatRwf(stats.reserved_amount)} reserved`}
-              </p>
-            </div>
-            <span className="rounded-lg bg-amber-50 p-2.5 text-amber-700">
-              <Clock size={18} />
-            </span>
-          </div>
-
-          <div className="flex items-center justify-between rounded-xl border border-gray-200 bg-white p-4 shadow-2xs">
-            <div>
-              <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Total Disbursed</p>
-              <p className="mt-1 text-xl font-bold tabular-nums text-gray-900">
-                {listLoading ? "—" : formatRwf(stats.total_disbursed)}
-              </p>
-              <p className="mt-0.5 text-[11px] text-gray-400">
-                {listLoading ? "" : `${stats.completed} completed payout${stats.completed === 1 ? "" : "s"}`}
-              </p>
-            </div>
-            <span className="rounded-lg bg-emerald-50 p-2.5 text-emerald-700">
-              <CheckCircle size={18} />
-            </span>
-          </div>
-        </section>
-
         <div className="grid gap-5 xl:grid-cols-12">
           {/* Payout Form */}
           <section className="rounded-2xl border border-gray-200 bg-white p-5 shadow-2xs xl:col-span-5">
-            <div className="flex items-center justify-between border-b border-gray-100 pb-3">
+            <div className="flex items-center justify-between gap-2 border-b border-gray-100 pb-3.5">
               <div>
-                <h2 className="text-sm font-bold text-gray-900">Initiate Withdrawal</h2>
+                <h2 className="text-sm font-bold text-gray-900">Send Payout</h2>
                 <p className="mt-0.5 text-[11px] text-gray-500">
-                  Admin-only disbursement from company wallet
+                  Transfer funds to mobile money or a Rwanda bank account
                 </p>
               </div>
-              <span className="inline-flex items-center gap-1 rounded-full bg-gray-100 px-2.5 py-1 text-[10px] font-semibold text-gray-700">
-                <ShieldCheck size={13} className="text-emerald-600" />
+              <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-gray-100 px-2.5 py-1 text-[10px] font-semibold text-gray-700">
+                <LockSimple size={12} className="text-emerald-600" />
                 Admin Only
               </span>
             </div>
 
             <form onSubmit={handleOpenConfirm} className="mt-4 space-y-4">
+              {/* Segmented Channel Picker */}
               <div>
-                <label htmlFor="withdrawal-provider" className="block text-xs font-semibold text-gray-700">
-                  Destination Provider
-                </label>
-                <select
-                  id="withdrawal-provider"
-                  value={destinationProvider}
-                  onChange={(event) => {
-                    setDestinationProvider(event.target.value);
-                    setFormError(null);
-                  }}
-                  className="mt-1.5 w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-xs font-medium text-gray-900 outline-none transition focus:border-gray-900"
-                >
-                  <optgroup label="Mobile Money">
-                    {mobileProviders.map((provider) => (
-                      <option key={provider.code} value={provider.code}>
-                        {provider.label} ({provider.code})
-                      </option>
-                    ))}
-                  </optgroup>
-                  <optgroup label="Rwanda Banks">
-                    {bankProviders.map((provider) => (
-                      <option key={provider.code} value={provider.code}>
-                        {provider.label} ({provider.code})
-                      </option>
-                    ))}
-                  </optgroup>
-                </select>
+                <span className="mb-1.5 block text-xs font-semibold text-gray-700">Transfer Method</span>
+                <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-gray-100 p-1">
+                  <button
+                    type="button"
+                    onClick={() => switchChannel("mobile")}
+                    className={`inline-flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold transition ${
+                      channel === "mobile"
+                        ? "bg-white text-gray-900 shadow-xs"
+                        : "text-gray-500 hover:text-gray-800"
+                    }`}
+                  >
+                    <DeviceMobile size={15} />
+                    Mobile Money
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => switchChannel("bank")}
+                    className={`inline-flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold transition ${
+                      channel === "bank"
+                        ? "bg-white text-gray-900 shadow-xs"
+                        : "text-gray-500 hover:text-gray-800"
+                    }`}
+                  >
+                    <Bank size={15} />
+                    Bank Transfer
+                  </button>
+                </div>
               </div>
 
+              {/* Provider Selector */}
+              {channel === "mobile" ? (
+                <div>
+                  <span className="mb-1.5 block text-xs font-semibold text-gray-700">Network</span>
+                  <div className="grid grid-cols-2 gap-2">
+                    {mobileProviders.map((provider) => {
+                      const selected = destinationProvider === provider.code;
+                      return (
+                        <button
+                          key={provider.code}
+                          type="button"
+                          onClick={() => {
+                            setDestinationProvider(provider.code);
+                            setFormError(null);
+                          }}
+                          className={`rounded-xl border px-3 py-2.5 text-left transition ${
+                            selected
+                              ? "border-gray-900 bg-gray-900 text-white shadow-xs"
+                              : "border-gray-200 bg-white text-gray-700 hover:border-gray-300 hover:bg-gray-50"
+                          }`}
+                        >
+                          <p className="text-xs font-bold">{provider.code}</p>
+                          <p className={`mt-0.5 text-[10px] ${selected ? "text-zinc-300" : "text-gray-500"}`}>
+                            {provider.code === "MTN" ? "078 / 079" : "072 / 073"}
+                          </p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : (
+                <div>
+                  <label htmlFor="withdrawal-bank" className="block text-xs font-semibold text-gray-700">
+                    Destination Bank
+                  </label>
+                  <select
+                    id="withdrawal-bank"
+                    value={destinationProvider}
+                    onChange={(event) => {
+                      setDestinationProvider(event.target.value);
+                      setFormError(null);
+                    }}
+                    className="mt-1.5 w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-xs font-medium text-gray-900 outline-none transition focus:border-gray-900"
+                  >
+                    {bankProviders.map((provider) => (
+                      <option key={provider.code} value={provider.code}>
+                        {provider.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {/* Recipient Account */}
               <div>
                 <label htmlFor="withdrawal-account" className="block text-xs font-semibold text-gray-700">
-                  {activeProvider.kind === "mobile" ? "Mobile Money Phone Number" : "Bank Account Number"}
+                  {activeProvider.kind === "mobile" ? "Recipient Phone Number" : "Bank Account Number"}
                 </label>
                 <div className="relative mt-1.5">
                   <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400">
@@ -608,19 +779,32 @@ export default function AdminWithdrawals() {
                     type="text"
                     inputMode={activeProvider.kind === "mobile" ? "tel" : "text"}
                     autoComplete="off"
+                    spellCheck={false}
                     value={recipientAccount}
                     onChange={(event) => setRecipientAccount(event.target.value)}
-                    placeholder={activeProvider.kind === "mobile" ? "0781234567 or +250781234567" : "0012345678"}
-                    className="w-full rounded-xl border border-gray-200 bg-white py-2.5 pl-9 pr-3 text-xs font-medium text-gray-900 outline-none transition focus:border-gray-900"
+                    placeholder={activeProvider.kind === "mobile" ? "0781234567" : "0012345678"}
+                    className="w-full rounded-xl border border-gray-200 bg-white py-2.5 pl-9 pr-3 text-sm font-medium text-gray-900 outline-none transition focus:border-gray-900 sm:text-xs"
                   />
                 </div>
                 <p className="mt-1 text-[11px] text-gray-500">{activeProvider.hint}</p>
               </div>
 
+              {/* Amount + Quick Presets */}
               <div>
-                <label htmlFor="withdrawal-amount" className="block text-xs font-semibold text-gray-700">
-                  Amount to Send (RWF)
-                </label>
+                <div className="flex items-center justify-between">
+                  <label htmlFor="withdrawal-amount" className="block text-xs font-semibold text-gray-700">
+                    Amount (RWF)
+                  </label>
+                  {balanceData && maxWithdrawable >= limits.min_amount && (
+                    <button
+                      type="button"
+                      onClick={() => setAmountInput(String(maxWithdrawable))}
+                      className="text-[11px] font-semibold text-[#9A7B4C] hover:underline"
+                    >
+                      Use max
+                    </button>
+                  )}
+                </div>
                 <input
                   id="withdrawal-amount"
                   type="number"
@@ -629,14 +813,36 @@ export default function AdminWithdrawals() {
                   step={1}
                   value={amountInput}
                   onChange={(event) => setAmountInput(event.target.value)}
-                  placeholder="5000"
-                  className="mt-1.5 w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-xs font-semibold tabular-nums text-gray-900 outline-none transition focus:border-gray-900"
+                  placeholder="Enter amount in RWF"
+                  className="mt-1.5 w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm font-semibold tabular-nums text-gray-900 outline-none transition focus:border-gray-900 sm:text-xs"
                 />
-                <p className="mt-1 text-[11px] text-gray-500">
-                  Whole RWF from {formatRwf(limits.min_amount)} to {formatRwf(limits.max_amount)}
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {QUICK_AMOUNTS.map((preset) => {
+                    const disabled = balanceData !== null && preset > maxWithdrawable;
+                    const selected = parsedAmount === preset;
+                    return (
+                      <button
+                        key={preset}
+                        type="button"
+                        disabled={disabled}
+                        onClick={() => setAmountInput(String(preset))}
+                        className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold tabular-nums transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                          selected
+                            ? "border-gray-900 bg-gray-900 text-white"
+                            : "border-gray-200 bg-gray-50 text-gray-700 hover:bg-gray-100"
+                        }`}
+                      >
+                        {new Intl.NumberFormat("en-RW").format(preset)}
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="mt-1.5 text-[11px] text-gray-500">
+                  Limits: {formatRwf(limits.min_amount)} – {formatRwf(limits.max_amount)}
                 </p>
               </div>
 
+              {/* Internal Note */}
               <div>
                 <label htmlFor="withdrawal-notes" className="block text-xs font-semibold text-gray-700">
                   Internal Note <span className="font-normal text-gray-400">(optional)</span>
@@ -647,12 +853,13 @@ export default function AdminWithdrawals() {
                   maxLength={500}
                   value={notes}
                   onChange={(event) => setNotes(event.target.value)}
-                  placeholder="e.g. Salon supplies payout or weekly transfer"
-                  className="mt-1.5 w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-xs text-gray-900 outline-none transition focus:border-gray-900"
+                  placeholder="e.g. Salon supplies or weekly payout"
+                  className="mt-1.5 w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 outline-none transition focus:border-gray-900 sm:text-xs"
                 />
               </div>
 
-              <div className="space-y-1.5 rounded-xl border border-gray-200 bg-gray-50 p-3.5 text-xs">
+              {/* Summary Breakdown */}
+              <div className="space-y-1.5 rounded-xl border border-gray-200 bg-gray-50/90 p-3.5 text-xs">
                 <div className="flex items-center justify-between text-gray-600">
                   <span>Recipient receives</span>
                   <span className="font-semibold tabular-nums text-gray-900">
@@ -660,17 +867,22 @@ export default function AdminWithdrawals() {
                   </span>
                 </div>
                 <div className="flex items-center justify-between text-gray-600">
-                  <span>Fixed company fee</span>
+                  <span>Transfer fee</span>
                   <span className="font-semibold tabular-nums text-gray-900">
                     {balanceData ? formatRwf(currentFee) : "—"}
                   </span>
                 </div>
                 <div className="flex items-center justify-between border-t border-gray-200 pt-2 font-bold text-gray-900">
-                  <span>Total deducted from wallet</span>
+                  <span>Total wallet debit</span>
                   <span className={`tabular-nums ${exceedsBalance ? "text-rose-600" : "text-gray-900"}`}>
                     {totalDeducted > 0 ? formatRwf(totalDeducted) : "—"}
                   </span>
                 </div>
+                {exceedsBalance && (
+                  <p className="pt-1 text-[11px] font-medium text-rose-600">
+                    Exceeds available wallet balance.
+                  </p>
+                )}
               </div>
 
               {formError && (
@@ -683,24 +895,47 @@ export default function AdminWithdrawals() {
               <button
                 type="submit"
                 disabled={submitting || !configured}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-gray-900 px-4 py-3 text-xs font-semibold text-white transition hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#121114] px-4 py-3 text-xs font-semibold text-white transition hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <PaperPlaneTilt size={15} />
-                {configured ? "Review & Confirm Withdrawal" : "Waiting for Company Keys"}
+                {configured ? "Review & Confirm Payout" : "Payouts Not Yet Activated"}
               </button>
             </form>
           </section>
 
           {/* Withdrawal History */}
-          <section className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-2xs xl:col-span-7">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 px-4 py-3 sm:px-5">
-              <div>
-                <h2 className="text-sm font-bold text-gray-900">Withdrawal History</h2>
-                <p className="mt-0.5 text-[11px] text-gray-500">
-                  {listLoading ? "Loading payouts…" : `${meta.total} ${meta.total === 1 ? "payout" : "payouts"} recorded`}
-                </p>
+          <section className="flex flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-2xs xl:col-span-7">
+            <div className="space-y-3 border-b border-gray-100 px-4 py-3.5 sm:px-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-bold text-gray-900">Payout History</h2>
+                  <p className="mt-0.5 text-[11px] text-gray-500">
+                    {listLoading ? "Loading payouts…" : `${meta.total} ${meta.total === 1 ? "payout" : "payouts"} recorded`}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void fetchWithdrawals()}
+                  disabled={listLoading}
+                  aria-label="Refresh withdrawals"
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-gray-200 text-gray-600 transition hover:bg-gray-50 disabled:opacity-50"
+                >
+                  <ArrowsClockwise size={15} className={listLoading ? "animate-spin" : ""} />
+                </button>
               </div>
-              <div className="flex items-center gap-2">
+
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <div className="relative flex-1">
+                  <MagnifyingGlass size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+                  <input
+                    type="search"
+                    value={searchQuery}
+                    onChange={(event) => setSearchQuery(event.target.value)}
+                    placeholder="Search reference, provider, or note…"
+                    aria-label="Search payout history"
+                    className="h-9 w-full rounded-lg border border-gray-200 bg-gray-50/70 pl-8 pr-3 text-xs text-gray-900 placeholder:text-gray-400 outline-none transition focus:border-gray-900 focus:bg-white"
+                  />
+                </div>
                 <select
                   aria-label="Filter by status"
                   value={statusFilter}
@@ -708,26 +943,17 @@ export default function AdminWithdrawals() {
                     setStatusFilter(event.target.value);
                     setPage(1);
                   }}
-                  className="rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-xs font-medium text-gray-700 outline-none"
+                  className="h-9 rounded-lg border border-gray-200 bg-white px-3 text-xs font-medium text-gray-700 outline-none focus:border-gray-900"
                 >
                   <option value="ALL">All statuses</option>
                   <option value="INITIATED">Initiated</option>
                   <option value="PENDING">Pending</option>
-                  <option value="WAITING_FOR_SETTLEMENT">Waiting for settlement</option>
-                  <option value="UNCERTAIN">Uncertain (Retry)</option>
+                  <option value="WAITING_FOR_SETTLEMENT">Settling</option>
+                  <option value="UNCERTAIN">Retry needed</option>
                   <option value="COMPLETED">Completed</option>
                   <option value="FAILED">Failed (Refunded)</option>
                   <option value="REJECTED">Rejected</option>
                 </select>
-                <button
-                  type="button"
-                  onClick={() => void fetchWithdrawals()}
-                  disabled={listLoading}
-                  aria-label="Refresh withdrawals"
-                  className="rounded-lg border border-gray-200 p-2 text-gray-600 transition hover:bg-gray-50 disabled:opacity-50"
-                >
-                  <ArrowsClockwise size={15} className={listLoading ? "animate-spin" : ""} />
-                </button>
               </div>
             </div>
 
@@ -743,10 +969,87 @@ export default function AdminWithdrawals() {
                   Try again
                 </button>
               </div>
+            ) : listLoading ? (
+              <div className="space-y-2.5 p-4">
+                {Array.from({ length: 4 }).map((_, index) => (
+                  <div key={index} className="h-14 animate-pulse rounded-xl bg-gray-100" />
+                ))}
+              </div>
+            ) : visibleWithdrawals.length === 0 ? (
+              <div className="flex flex-1 flex-col items-center justify-center px-5 py-14 text-center">
+                <span className="mb-3 inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-gray-100 text-gray-400">
+                  <Wallet size={24} />
+                </span>
+                <h3 className="text-sm font-semibold text-gray-800">
+                  {searchQuery.trim() ? "No matching payouts" : "No withdrawals yet"}
+                </h3>
+                <p className="mt-1 max-w-xs text-xs text-gray-500">
+                  {searchQuery.trim()
+                    ? "Try clearing your search or switching the status filter."
+                    : "Completed and pending company wallet payouts will appear here with full audit details."}
+                </p>
+              </div>
             ) : (
               <>
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[660px] text-left text-xs">
+                {/* Mobile Card List */}
+                <div className="divide-y divide-gray-100 md:hidden">
+                  {visibleWithdrawals.map((item) => (
+                    <article key={item.id} className="space-y-2.5 p-4">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[10px] font-bold text-gray-700">
+                              {item.destination_provider}
+                            </span>
+                            <span className="font-semibold tabular-nums text-gray-900 text-xs">
+                              {maskAccount(item.recipient_account)}
+                            </span>
+                          </div>
+                          <p className="mt-1 text-[11px] text-gray-400">{formatDate(item.created_at)}</p>
+                        </div>
+                        <span
+                          className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-bold uppercase ring-1 ring-inset ${statusPillClass(item.status)}`}
+                        >
+                          {item.status === "COMPLETED" && <CheckCircle size={11} />}
+                          {(item.status === "FAILED" || item.status === "REJECTED") && <XCircle size={11} />}
+                          {(item.status === "PENDING" || item.status === "UNCERTAIN" || item.status === "WAITING_FOR_SETTLEMENT") && <Clock size={11} />}
+                          {formatStatusLabel(item.status)}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center justify-between text-xs">
+                        <div>
+                          <p className="font-bold tabular-nums text-gray-900">{formatRwf(item.amount)}</p>
+                          <p className="text-[10px] tabular-nums text-gray-500">Fee: {formatRwf(item.fee_amount)}</p>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          {item.can_retry && (
+                            <button
+                              type="button"
+                              disabled={retryingId === item.id}
+                              onClick={() => void handleRetryUncertain(item)}
+                              className="inline-flex items-center gap-1 rounded-lg bg-amber-600 px-2.5 py-1.5 text-[10px] font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
+                            >
+                              <ArrowsClockwise size={11} className={retryingId === item.id ? "animate-spin" : ""} />
+                              Retry
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => openDetails(item)}
+                            className="rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-[11px] font-semibold text-gray-700 hover:bg-gray-50"
+                          >
+                            Details
+                          </button>
+                        </div>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+
+                {/* Desktop Table */}
+                <div className="hidden overflow-x-auto md:block">
+                  <table className="w-full min-w-[600px] text-left text-xs">
                     <thead>
                       <tr className="border-b border-gray-200 bg-gray-50/80 text-[10px] font-bold uppercase tracking-wider text-gray-600">
                         <th className="px-4 py-3">Recipient</th>
@@ -757,102 +1060,76 @@ export default function AdminWithdrawals() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-100">
-                      {listLoading ? (
-                        Array.from({ length: 4 }).map((_, index) => (
-                          <tr key={index} className="animate-pulse">
-                            <td colSpan={5} className="px-4 py-4">
-                              <div className="h-5 rounded bg-gray-100" />
-                            </td>
-                          </tr>
-                        ))
-                      ) : withdrawals.length === 0 ? (
-                        <tr>
-                          <td colSpan={5} className="px-5 py-14 text-center">
-                            <Wallet size={36} className="mx-auto mb-3 text-gray-300" />
-                            <h3 className="text-sm font-semibold text-gray-800">No withdrawals yet</h3>
-                            <p className="mt-1 text-xs text-gray-500">
-                              Submitted company wallet payouts and their final webhook status will appear here.
+                      {visibleWithdrawals.map((item) => (
+                        <tr key={item.id} className="transition-colors hover:bg-gray-50/70">
+                          <td className="px-4 py-3.5">
+                            <div className="flex items-center gap-2">
+                              <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[10px] font-bold text-gray-700">
+                                {item.destination_provider}
+                              </span>
+                              <span className="font-semibold tabular-nums text-gray-900">
+                                {maskAccount(item.recipient_account)}
+                              </span>
+                            </div>
+                            <p className="mt-1 max-w-[200px] truncate text-[10px] text-gray-400">
+                              {formatDate(item.created_at)}
+                              {item.notes ? ` · ${item.notes}` : ""}
                             </p>
                           </td>
-                        </tr>
-                      ) : (
-                        withdrawals.map((item) => (
-                          <tr key={item.id} className="transition-colors hover:bg-gray-50/70">
-                            <td className="px-4 py-3.5">
-                              <div className="flex items-center gap-2">
-                                <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[10px] font-bold text-gray-700">
-                                  {item.destination_provider}
-                                </span>
-                                <span className="font-mono font-semibold text-gray-900">
-                                  {item.recipient_account}
-                                </span>
-                              </div>
-                              <p className="mt-1 text-[10px] text-gray-400">
-                                {formatDate(item.created_at)}
-                                {item.notes ? ` · ${item.notes}` : ""}
-                              </p>
-                            </td>
-                            <td className="px-4 py-3.5">
-                              <p className="font-semibold tabular-nums text-gray-900">{formatRwf(item.amount)}</p>
-                              <p className="mt-0.5 text-[10px] tabular-nums text-gray-500">
-                                Fee: {formatRwf(item.fee_amount)}
-                              </p>
-                            </td>
-                            <td className="px-4 py-3.5">
-                              <span
-                                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-bold uppercase ring-1 ring-inset ${statusPillClass(item.status)}`}
-                              >
-                                {item.status === "COMPLETED" && <CheckCircle size={12} />}
-                                {(item.status === "FAILED" || item.status === "REJECTED") && <XCircle size={12} />}
-                                {(item.status === "PENDING" || item.status === "UNCERTAIN") && <Clock size={12} />}
-                                {item.status.replace(/_/g, " ")}
-                              </span>
-                            </td>
-                            <td className="px-4 py-3.5">
-                              <p className="font-mono text-[11px] font-medium text-gray-800">
-                                {item.disbursement_ref || "Awaiting ref"}
-                              </p>
-                              <button
-                                type="button"
-                                onClick={() => void copyText(item.request_id, "Request ID")}
-                                className="mt-0.5 inline-flex items-center gap-1 font-mono text-[10px] text-gray-400 hover:text-gray-700"
-                                title={item.request_id}
-                              >
-                                <Copy size={11} />
-                                {item.request_id.slice(0, 8)}…
-                              </button>
-                            </td>
-                            <td className="px-4 py-3.5 text-right">
-                              <div className="inline-flex items-center gap-1.5">
-                                {item.can_retry && (
-                                  <button
-                                    type="button"
-                                    disabled={retryingId === item.id}
-                                    onClick={() => void handleRetryUncertain(item)}
-                                    className="inline-flex items-center gap-1 rounded-lg bg-amber-600 px-2.5 py-1.5 text-[10px] font-semibold text-white transition hover:bg-amber-700 disabled:opacity-50"
-                                  >
-                                    <ArrowsClockwise size={12} className={retryingId === item.id ? "animate-spin" : ""} />
-                                    Retry Same ID
-                                  </button>
-                                )}
+                          <td className="px-4 py-3.5">
+                            <p className="font-semibold tabular-nums text-gray-900">{formatRwf(item.amount)}</p>
+                            <p className="mt-0.5 text-[10px] tabular-nums text-gray-500">
+                              Fee: {formatRwf(item.fee_amount)}
+                            </p>
+                          </td>
+                          <td className="px-4 py-3.5">
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-bold uppercase ring-1 ring-inset ${statusPillClass(item.status)}`}
+                            >
+                              {item.status === "COMPLETED" && <CheckCircle size={12} />}
+                              {(item.status === "FAILED" || item.status === "REJECTED") && <XCircle size={12} />}
+                              {(item.status === "PENDING" || item.status === "UNCERTAIN" || item.status === "WAITING_FOR_SETTLEMENT") && <Clock size={12} />}
+                              {formatStatusLabel(item.status)}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3.5">
+                            <p className="text-[11px] font-medium tabular-nums text-gray-800">
+                              {item.disbursement_ref || "Awaiting ref"}
+                            </p>
+                            <p className="mt-0.5 text-[10px] text-gray-400">
+                              {item.created_ago || "—"}
+                            </p>
+                          </td>
+                          <td className="px-4 py-3.5 text-right">
+                            <div className="inline-flex items-center gap-1.5">
+                              {item.can_retry && (
                                 <button
                                   type="button"
-                                  onClick={() => setSelectedRecord(item)}
-                                  className="rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-[10px] font-semibold text-gray-700 transition hover:bg-gray-50"
+                                  disabled={retryingId === item.id}
+                                  onClick={() => void handleRetryUncertain(item)}
+                                  className="inline-flex items-center gap-1 rounded-lg bg-amber-600 px-2.5 py-1.5 text-[10px] font-semibold text-white transition hover:bg-amber-700 disabled:opacity-50"
                                 >
-                                  Details
+                                  <ArrowsClockwise size={12} className={retryingId === item.id ? "animate-spin" : ""} />
+                                  Retry
                                 </button>
-                              </div>
-                            </td>
-                          </tr>
-                        ))
-                      )}
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => openDetails(item)}
+                                className="rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-[10px] font-semibold text-gray-700 transition hover:bg-gray-50"
+                              >
+                                Details
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
                     </tbody>
                   </table>
                 </div>
 
-                {!listLoading && meta.total > 0 && (
-                  <div className="flex flex-col gap-3 border-t border-gray-100 bg-gray-50/50 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+                {meta.total > 0 && (
+                  <div className="mt-auto flex flex-col gap-3 border-t border-gray-100 bg-gray-50/50 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
                     <p className="text-[11px] text-gray-500">
                       Showing <span className="font-semibold text-gray-700">{firstResult}&ndash;{lastResult}</span> of{" "}
                       <span className="font-semibold text-gray-700">{meta.total}</span>
@@ -891,9 +1168,12 @@ export default function AdminWithdrawals() {
       {/* Confirm Payout Modal */}
       {confirmOpen && balanceData && (
         <div
-          className="fixed inset-0 z-[90] flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-[90] flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs"
           onMouseDown={(event) => {
-            if (!submitting && event.target === event.currentTarget) setConfirmOpen(false);
+            if (!submitting && event.target === event.currentTarget) {
+              setConfirmOpen(false);
+              setConfirmChecked(false);
+            }
           }}
         >
           <section
@@ -903,13 +1183,21 @@ export default function AdminWithdrawals() {
             className="w-full max-w-md overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-2xl"
           >
             <div className="flex items-center justify-between border-b border-gray-100 px-5 py-4">
-              <h2 id="confirm-withdrawal-title" className="text-sm font-bold text-gray-900">
-                Confirm Company Withdrawal
-              </h2>
+              <div className="flex items-center gap-2.5">
+                <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-[#121114] text-[#E2C285]">
+                  <ShieldCheck size={17} />
+                </span>
+                <h2 id="confirm-withdrawal-title" className="text-sm font-bold text-gray-900">
+                  Confirm Payout
+                </h2>
+              </div>
               <button
                 type="button"
                 disabled={submitting}
-                onClick={() => setConfirmOpen(false)}
+                onClick={() => {
+                  setConfirmOpen(false);
+                  setConfirmChecked(false);
+                }}
                 aria-label="Close confirmation"
                 className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-700"
               >
@@ -917,55 +1205,65 @@ export default function AdminWithdrawals() {
               </button>
             </div>
 
-            <div className="space-y-3 p-5 text-xs">
-              <div className="space-y-2 rounded-xl border border-gray-200 bg-gray-50 p-3.5">
-                <div className="flex justify-between">
-                  <span className="text-gray-500">Provider</span>
-                  <span className="font-semibold text-gray-900">{activeProvider.label}</span>
+            <div className="space-y-4 p-5 text-xs">
+              <div className="space-y-2.5 rounded-xl border border-gray-200 bg-gray-50 p-4">
+                <div className="flex justify-between gap-3">
+                  <span className="text-gray-500">Destination</span>
+                  <span className="text-right font-semibold text-gray-900">{activeProvider.label}</span>
                 </div>
-                <div className="flex justify-between">
-                  <span className="text-gray-500">Recipient account</span>
-                  <span className="font-mono font-bold text-gray-900">
-                    {activeProvider.kind === "mobile" ? recipientAccount.replace(/\s+/g, "") : recipientAccount.trim()}
-                  </span>
+                <div className="flex justify-between gap-3">
+                  <span className="text-gray-500">Account</span>
+                  <span className="font-bold tabular-nums text-gray-900">{cleanRecipientForConfirm}</span>
                 </div>
-                <div className="flex justify-between">
-                  <span className="text-gray-500">Recipient gets</span>
+                <div className="flex justify-between gap-3">
+                  <span className="text-gray-500">Recipient receives</span>
                   <span className="font-semibold tabular-nums text-gray-900">{formatRwf(parsedAmount)}</span>
                 </div>
-                <div className="flex justify-between">
-                  <span className="text-gray-500">Fixed fee</span>
-                  <span className="font-semibold tabular-nums text-gray-900">{formatRwf(balanceData.disbursementFeeAmount)}</span>
+                <div className="flex justify-between gap-3">
+                  <span className="text-gray-500">Transfer fee</span>
+                  <span className="font-semibold tabular-nums text-gray-900">
+                    {formatRwf(balanceData.disbursementFeeAmount)}
+                  </span>
                 </div>
-                <div className="flex justify-between border-t border-gray-200 pt-2 font-bold text-gray-900">
-                  <span>Total wallet debit</span>
+                <div className="flex justify-between gap-3 border-t border-gray-200 pt-2.5 text-sm font-bold text-gray-900">
+                  <span>Total debit</span>
                   <span className="tabular-nums">{formatRwf(totalDeducted)}</span>
                 </div>
               </div>
 
-              <p className="text-[11px] leading-relaxed text-gray-500">
-                WeFlexy verifies the recipient account name before debiting your company wallet. Request ID:{" "}
-                <span className="font-mono text-gray-700">{draftRequestId}</span>
-              </p>
+              <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-gray-200 bg-white p-3 transition hover:bg-gray-50">
+                <input
+                  type="checkbox"
+                  checked={confirmChecked}
+                  onChange={(event) => setConfirmChecked(event.target.checked)}
+                  className="mt-0.5 h-4 w-4 shrink-0 rounded border-gray-300 accent-[#121114]"
+                />
+                <span className="text-[11px] leading-relaxed text-gray-700">
+                  I have double-checked the recipient account and amount. I understand payouts are processed immediately.
+                </span>
+              </label>
             </div>
 
             <div className="flex justify-end gap-2 border-t border-gray-100 bg-gray-50/70 px-5 py-3.5">
               <button
                 type="button"
                 disabled={submitting}
-                onClick={() => setConfirmOpen(false)}
+                onClick={() => {
+                  setConfirmOpen(false);
+                  setConfirmChecked(false);
+                }}
                 className="rounded-lg border border-gray-200 bg-white px-4 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50"
               >
                 Cancel
               </button>
               <button
                 type="button"
-                disabled={submitting}
+                disabled={submitting || !confirmChecked}
                 onClick={() => void handleConfirmSubmit()}
-                className="inline-flex items-center gap-2 rounded-lg bg-gray-900 px-4 py-2 text-xs font-semibold text-white hover:bg-gray-800 disabled:opacity-50"
+                className="inline-flex items-center gap-2 rounded-lg bg-[#121114] px-4 py-2 text-xs font-semibold text-white hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {submitting && <ArrowsClockwise size={14} className="animate-spin" />}
-                {submitting ? "Sending…" : "Send Withdrawal"}
+                {submitting ? "Sending…" : "Confirm & Send"}
               </button>
             </div>
           </section>
@@ -975,9 +1273,12 @@ export default function AdminWithdrawals() {
       {/* Details Modal */}
       {selectedRecord && (
         <div
-          className="fixed inset-0 z-[90] flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-[90] flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs"
           onMouseDown={(event) => {
-            if (event.target === event.currentTarget) setSelectedRecord(null);
+            if (event.target === event.currentTarget) {
+              setSelectedRecord(null);
+              setRevealDetailAccount(false);
+            }
           }}
         >
           <section
@@ -989,15 +1290,18 @@ export default function AdminWithdrawals() {
             <div className="flex items-center justify-between border-b border-gray-100 px-5 py-4">
               <div>
                 <h2 id="withdrawal-detail-title" className="text-sm font-bold text-gray-900">
-                  Withdrawal #{selectedRecord.id}
+                  Payout #{selectedRecord.id}
                 </h2>
                 <p className="mt-0.5 text-[11px] text-gray-500">
-                  {selectedRecord.destination_provider} &middot; {selectedRecord.recipient_account}
+                  {selectedRecord.destination_provider} &middot; {formatDate(selectedRecord.created_at)}
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => setSelectedRecord(null)}
+                onClick={() => {
+                  setSelectedRecord(null);
+                  setRevealDetailAccount(false);
+                }}
                 aria-label="Close details"
                 className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-700"
               >
@@ -1006,60 +1310,108 @@ export default function AdminWithdrawals() {
             </div>
 
             <div className="space-y-3 p-5 text-xs">
-              <div className="grid grid-cols-2 gap-3 rounded-xl border border-gray-200 bg-gray-50 p-3.5">
+              <div className="grid grid-cols-2 gap-3 rounded-xl border border-gray-200 bg-gray-50 p-4">
                 <div>
                   <p className="text-[10px] font-bold uppercase text-gray-400">Status</p>
-                  <p className="mt-1 font-semibold text-gray-900">{selectedRecord.status}</p>
+                  <span
+                    className={`mt-1 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ring-1 ring-inset ${statusPillClass(selectedRecord.status)}`}
+                  >
+                    {formatStatusLabel(selectedRecord.status)}
+                  </span>
                 </div>
                 <div>
                   <p className="text-[10px] font-bold uppercase text-gray-400">Total Deducted</p>
-                  <p className="mt-1 font-semibold tabular-nums text-gray-900">
+                  <p className="mt-1 font-bold tabular-nums text-gray-900">
                     {formatRwf(selectedRecord.total_deducted)}
                   </p>
                 </div>
-                <div>
-                  <p className="text-[10px] font-bold uppercase text-gray-400">Disbursement Ref</p>
-                  <p className="mt-1 break-all font-mono text-[11px] text-gray-800">
-                    {selectedRecord.disbursement_ref || "—"}
-                  </p>
+                <div className="col-span-2 flex items-center justify-between gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2">
+                  <div>
+                    <p className="text-[10px] font-bold uppercase text-gray-400">Recipient Account</p>
+                    <p className="mt-0.5 font-semibold tabular-nums text-gray-900">
+                      {revealDetailAccount ? selectedRecord.recipient_account : maskAccount(selectedRecord.recipient_account)}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setRevealDetailAccount((show) => !show)}
+                      aria-label={revealDetailAccount ? "Hide account number" : "Show account number"}
+                      className="rounded-lg p-1.5 text-gray-500 hover:bg-gray-100 hover:text-gray-800"
+                    >
+                      {revealDetailAccount ? <EyeSlash size={15} /> : <Eye size={15} />}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void copyText(selectedRecord.recipient_account, "Account number")}
+                      aria-label="Copy account number"
+                      className="rounded-lg p-1.5 text-gray-500 hover:bg-gray-100 hover:text-gray-800"
+                    >
+                      <Copy size={15} />
+                    </button>
+                  </div>
                 </div>
                 <div>
-                  <p className="text-[10px] font-bold uppercase text-gray-400">Disbursement ID</p>
-                  <p className="mt-1 font-mono text-[11px] text-gray-800">
-                    {selectedRecord.disbursement_id ?? "—"}
-                  </p>
-                </div>
-                <div className="col-span-2">
-                  <p className="text-[10px] font-bold uppercase text-gray-400">Request ID (UUID)</p>
-                  <p className="mt-1 break-all font-mono text-[11px] text-gray-800">
-                    {selectedRecord.request_id}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-[10px] font-bold uppercase text-gray-400">Initiated By</p>
-                  <p className="mt-1 text-gray-800">
-                    {selectedRecord.initiated_by?.name || "Admin"}
+                  <p className="text-[10px] font-bold uppercase text-gray-400">Reference</p>
+                  <p className="mt-1 break-all font-medium tabular-nums text-gray-800">
+                    {selectedRecord.disbursement_ref || "Awaiting reference"}
                   </p>
                 </div>
                 <div>
                   <p className="text-[10px] font-bold uppercase text-gray-400">Settled At</p>
                   <p className="mt-1 text-gray-800">{formatDate(selectedRecord.settled_at)}</p>
                 </div>
+                <div>
+                  <p className="text-[10px] font-bold uppercase text-gray-400">Initiated By</p>
+                  <p className="mt-1 text-gray-800">{selectedRecord.initiated_by?.name || "Admin"}</p>
+                </div>
+                <div>
+                  <p className="text-[10px] font-bold uppercase text-gray-400">Last Attempt</p>
+                  <p className="mt-1 text-gray-800">{formatDate(selectedRecord.last_attempted_at)}</p>
+                </div>
+                {selectedRecord.notes && (
+                  <div className="col-span-2">
+                    <p className="text-[10px] font-bold uppercase text-gray-400">Note</p>
+                    <p className="mt-1 text-gray-700">{selectedRecord.notes}</p>
+                  </div>
+                )}
               </div>
 
               {selectedRecord.last_error && (
                 <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-rose-800">
-                  <p className="text-[10px] font-bold uppercase text-rose-600">Gateway Note</p>
-                  <p className="mt-1">{selectedRecord.last_error}</p>
+                  <p className="text-[10px] font-bold uppercase text-rose-600">Status Note</p>
+                  <p className="mt-1 leading-relaxed">{selectedRecord.last_error}</p>
                 </div>
               )}
             </div>
 
-            <div className="flex justify-end border-t border-gray-100 bg-gray-50/70 px-5 py-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 bg-gray-50/70 px-5 py-3.5">
+              {selectedRecord.disbursement_ref ? (
+                <button
+                  type="button"
+                  onClick={() => void copyText(selectedRecord.disbursement_ref ?? "", "Reference")}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50"
+                >
+                  <Copy size={14} />
+                  Copy reference
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void copyText(selectedRecord.request_id, "Tracking ID")}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50"
+                >
+                  <Copy size={14} />
+                  Copy tracking ID
+                </button>
+              )}
               <button
                 type="button"
-                onClick={() => setSelectedRecord(null)}
-                className="rounded-lg border border-gray-200 bg-white px-4 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50"
+                onClick={() => {
+                  setSelectedRecord(null);
+                  setRevealDetailAccount(false);
+                }}
+                className="rounded-lg bg-[#121114] px-4 py-2 text-xs font-semibold text-white hover:bg-gray-800"
               >
                 Close
               </button>

@@ -111,7 +111,7 @@ class WeFlexfyService
     {
         if (!$this->hasCompanyAccessKey()) {
             throw new WeFlexfyApiException(
-                'WeFlexy company access key (WEFLEXFY_COMPANY_ACCESS_KEY) is not configured yet.',
+                'Company payout service is not configured yet.',
                 503
             );
         }
@@ -174,7 +174,7 @@ class WeFlexfyService
     {
         if (!$this->isWithdrawalConfigured()) {
             throw new WeFlexfyApiException(
-                'WeFlexy company withdrawal keys (WEFLEXFY_COMPANY_ACCESS_KEY and WEFLEXFY_COMPANY_SECRET_KEY) are not configured yet.',
+                'Company payout service is not configured yet.',
                 503
             );
         }
@@ -258,7 +258,11 @@ class WeFlexfyService
             foreach (['message', 'error', 'detail'] as $key) {
                 $candidate = $json[$key] ?? null;
                 if (is_string($candidate) && trim($candidate) !== '') {
-                    return mb_substr(trim($candidate), 0, 400);
+                    $clean = trim($candidate);
+                    $clean = preg_replace('/\bWEFLEXFY_[A-Z0-9_]+\b/', '[redacted]', $clean) ?? $clean;
+                    $clean = preg_replace('/\b(access[_-]?key|secret[_-]?key|api[_-]?key|authorization|bearer)\s*[:=]\s*\S+/i', '$1: [redacted]', $clean) ?? $clean;
+                    $clean = preg_replace('/\bBearer\s+[A-Za-z0-9\-._~+\/=]+/i', 'Bearer [redacted]', $clean) ?? $clean;
+                    return mb_substr($clean, 0, 320);
                 }
             }
         }

@@ -79,10 +79,20 @@ class WeFlexfyWithdrawalTest extends TestCase
             ->assertJson([
                 'success' => true,
                 'configured' => false,
-                'has_access_key' => false,
-                'has_secret_key' => false,
                 'data' => null,
-            ]);
+            ])
+            ->assertJsonMissingPath('has_access_key')
+            ->assertJsonMissingPath('has_secret_key');
+
+        $this->withHeaders($headers)
+            ->getJson('/api/v1/admin/withdrawals')
+            ->assertOk()
+            ->assertJson([
+                'success' => true,
+                'configured' => false,
+            ])
+            ->assertJsonMissingPath('has_access_key')
+            ->assertJsonMissingPath('has_secret_key');
 
         $this->withHeaders($headers)
             ->postJson('/api/v1/admin/withdrawals', [

@@ -18,17 +18,13 @@ class AdminWithdrawalApiController extends Controller
     public function balance(WeFlexfyService $weFlexfy): JsonResponse
     {
         $configured = $weFlexfy->isWithdrawalConfigured();
-        $hasAccessKey = $weFlexfy->hasCompanyAccessKey();
-        $hasSecretKey = $weFlexfy->hasCompanySecretKey();
 
-        if (!$hasAccessKey) {
+        if (!$configured) {
             return response()->json([
                 'success' => true,
                 'configured' => false,
-                'has_access_key' => false,
-                'has_secret_key' => $hasSecretKey,
                 'data' => null,
-                'message' => 'Company withdrawal keys are not configured yet. Add WEFLEXFY_COMPANY_ACCESS_KEY and WEFLEXFY_COMPANY_SECRET_KEY when ready.',
+                'message' => 'Payout service is not active yet. Please contact your system administrator to complete setup.',
             ]);
         }
 
@@ -37,18 +33,14 @@ class AdminWithdrawalApiController extends Controller
 
             return response()->json([
                 'success' => true,
-                'configured' => $configured,
-                'has_access_key' => $hasAccessKey,
-                'has_secret_key' => $hasSecretKey,
+                'configured' => true,
                 'data' => $balance,
             ]);
         } catch (WeFlexfyApiException $exception) {
             return response()->json([
                 'success' => false,
-                'configured' => $configured,
-                'has_access_key' => $hasAccessKey,
-                'has_secret_key' => $hasSecretKey,
-                'message' => $exception->getMessage(),
+                'configured' => true,
+                'message' => $this->sanitizeMessage($exception->getMessage()) ?? 'Could not retrieve wallet balance.',
             ], $exception->httpStatus());
         }
     }
@@ -86,8 +78,6 @@ class AdminWithdrawalApiController extends Controller
         return response()->json([
             'success' => true,
             'configured' => $weFlexfy->isWithdrawalConfigured(),
-            'has_access_key' => $weFlexfy->hasCompanyAccessKey(),
-            'has_secret_key' => $weFlexfy->hasCompanySecretKey(),
             'providers' => $this->providerCatalog(),
             'limits' => [
                 'min_amount' => Withdrawal::MIN_AMOUNT,
@@ -128,7 +118,7 @@ class AdminWithdrawalApiController extends Controller
             return response()->json([
                 'success' => false,
                 'configured' => false,
-                'message' => 'WeFlexy company withdrawal keys (WEFLEXFY_COMPANY_ACCESS_KEY and WEFLEXFY_COMPANY_SECRET_KEY) are not configured yet.',
+                'message' => 'Payout service is not active yet. Please contact your system administrator to complete setup.',
             ], 503);
         }
 
@@ -230,7 +220,7 @@ class AdminWithdrawalApiController extends Controller
             return response()->json([
                 'success' => false,
                 'configured' => false,
-                'message' => 'WeFlexy company withdrawal keys (WEFLEXFY_COMPANY_ACCESS_KEY and WEFLEXFY_COMPANY_SECRET_KEY) are not configured yet.',
+                'message' => 'Payout service is not active yet. Please contact your system administrator to complete setup.',
             ], 503);
         }
 
@@ -367,6 +357,24 @@ class AdminWithdrawalApiController extends Controller
         ])->values()->all();
     }
 
+    private function sanitizeMessage(?string $message): ?string
+    {
+        if ($message === null) {
+            return null;
+        }
+
+        $clean = trim($message);
+        if ($clean === '') {
+            return null;
+        }
+
+        // Redact internal env variable names or credential-like tokens before sending to clients.
+        $clean = preg_replace('/\bWEFLEXFY_[A-Z0-9_]+\b/', '[redacted]', $clean) ?? $clean;
+        $clean = preg_replace('/\b(access[_-]?key|secret[_-]?key|api[_-]?key|authorization|bearer)\s*[:=]\s*\S+/i', '$1: [redacted]', $clean) ?? $clean;
+
+        return mb_substr($clean, 0, 320);
+    }
+
     private function serializeWithdrawal(Withdrawal $withdrawal): array
     {
         return [
@@ -382,7 +390,7 @@ class AdminWithdrawalApiController extends Controller
             'currency' => $withdrawal->currency,
             'status' => $withdrawal->status,
             'notes' => $withdrawal->notes,
-            'last_error' => $withdrawal->last_error,
+            'last_error' => $this->sanitizeMessage($withdrawal->last_error),
             'retry_count' => (int) $withdrawal->retry_count,
             'can_retry' => $withdrawal->canRetry(),
             'initiated_by' => $withdrawal->user ? [
