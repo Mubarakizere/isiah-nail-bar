@@ -576,9 +576,13 @@ class AdminApiController extends Controller
         }
 
         $totalBookingsCount = $bookings->count();
+        $paidBookingsCount = $bookings->filter(fn ($b) => $b->payments->where('status', 'paid')->sum('amount') > 0)->count();
         $avgBookingValue = $totalBookingsCount > 0 ? round($totalRevenue / $totalBookingsCount) : 0;
-        $taxAmount = round($totalRevenue * 0.05, 2);
-        $netRevenue = $totalRevenue - $taxAmount;
+        $gatewayFeeRate = 5;
+        $gatewayFee = round($totalRevenue * ($gatewayFeeRate / 100));
+        $expectedPayout = $totalRevenue - $gatewayFee;
+        $taxAmount = $gatewayFee;
+        $netRevenue = $expectedPayout;
         $outstandingBalance = max(0, $totalValuation - $totalRevenue);
 
         // Daily chart points across date range
@@ -754,10 +758,14 @@ class AdminApiController extends Controller
             'kpis' => [
                 'total_revenue' => $totalRevenue,
                 'total_bookings' => $totalBookingsCount,
+                'paid_bookings_count' => $paidBookingsCount,
                 'avg_booking_value' => $avgBookingValue,
                 'momo_total' => $momoTotal,
                 'card_total' => $cardTotal,
                 'cash_total' => $cashTotal,
+                'gateway_fee_rate' => $gatewayFeeRate,
+                'gateway_fee' => $gatewayFee,
+                'expected_payout' => $expectedPayout,
                 'tax_amount' => $taxAmount,
                 'net_revenue' => $netRevenue,
                 'total_valuation' => $totalValuation,
@@ -784,6 +792,7 @@ class AdminApiController extends Controller
         $from = $request->query('from') ?? Carbon::now()->startOfMonth()->toDateString();
         $to = $request->query('to') ?? Carbon::now()->endOfMonth()->toDateString();
         $providerId = $request->query('provider_id');
+        $paymentMethod = $request->query('payment_method');
 
         $query = Booking::with(['services', 'payments', 'customer.user', 'provider'])
             ->whereBetween('date', [$from, $to])
@@ -791,6 +800,12 @@ class AdminApiController extends Controller
 
         if ($providerId && $providerId !== 'all') {
             $query->where('provider_id', $providerId);
+        }
+
+        if ($paymentMethod && $paymentMethod !== 'all') {
+            $query->whereHas('payments', function ($pq) use ($paymentMethod) {
+                $pq->where('status', 'paid')->where('method', $paymentMethod);
+            });
         }
 
         $bookings = $query->orderBy('date')->get();

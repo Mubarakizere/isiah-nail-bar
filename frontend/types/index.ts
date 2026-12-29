@@ -279,10 +279,14 @@ export interface AdminReportsData {
   kpis: {
     total_revenue: number;
     total_bookings: number;
+    paid_bookings_count?: number;
     avg_booking_value: number;
     momo_total: number;
     card_total: number;
     cash_total: number;
+    gateway_fee_rate?: number;
+    gateway_fee?: number;
+    expected_payout?: number;
     tax_amount: number;
     net_revenue: number;
     total_valuation: number;
